@@ -1006,9 +1006,8 @@ def sample_collector(sample_fields, sample_index, format_fields, ALT, MOTIF_DECO
     return SAMPLE_dict
 
 def pathogenicity_check(coordinates, subject_status, custom_cutoffs=None): 
-    length_range = [0, 1, 2]  # [0: Benign, 1: Intermediate, 2: Pathogenic]
-    motif_range = [1, 2, 3]
-    health_states = {0: "Benign", 1: "Intermediate", 2: "Pathogenic"}
+    # State Mapping: 0=Benign, 1=Intermediate, 2=Pathogenic, 3=Unknown
+    health_states = {0: "Benign", 1: "Intermediate", 2: "Pathogenic", 3: "Unknown"}
 
     vcf_chrom = coordinates[0]
     vcf_start = int(coordinates[1])
@@ -1039,47 +1038,89 @@ def pathogenicity_check(coordinates, subject_status, custom_cutoffs=None):
 
     disease_id = patho_row[5]
     pathogenic_ranges = [int(i) if i != 'NA' else -1 for i in patho_row[6:12]]
-    susceptible_motifs = [set(i.split(',')) if i != 'NA' else set() for i in patho_row[12:15]]
-    Pathogenic_state = patho_row[15]
 
+    # Parse BED columns: Col 12 = single_motif | Col 13 = benign_motif | Col 14 = pathogenic_motif
+    single_motif_raw = patho_row[12].strip() if len(patho_row) > 12 else "NA"
+    benign_motif_raw = patho_row[13].strip() if len(patho_row) > 13 else "NA"
+    patho_motif_raw  = patho_row[14].strip() if len(patho_row) > 14 else "NA"
+
+    parse_set = lambda s: {m.strip().upper() for m in s.split(',')} if s and s != 'NA' else set()
+
+    single_motifs = parse_set(single_motif_raw)
+    benign_motifs = parse_set(benign_motif_raw)
+    pathogenic_motifs_col = parse_set(patho_motif_raw)
+
+    # Determine Effective Pathogenic Motifs
+    if single_motif_raw != 'NA' and single_motifs:
+        effective_pathogenic_motifs = single_motifs
+    else:
+        effective_pathogenic_motifs = pathogenic_motifs_col
+
+    # Combine ALL known registered motifs for this locus to detect off-target variants
+    all_registered_locus_motifs = single_motifs | benign_motifs | pathogenic_motifs_col
+
+    Pathogenic_state = patho_row[15] if len(patho_row) > 15 else "NA"
     inheritance_mode = patho_row[16] if len(patho_row) > 16 else "NA"
 
     # Default cutoffs from BED record
     benign_min, benign_max = pathogenic_ranges[0], pathogenic_ranges[1]
-    inter_min, inter_max = pathogenic_ranges[2], pathogenic_ranges[3]
-    path_min, path_max = pathogenic_ranges[4], pathogenic_ranges[5]
+    inter_min, inter_max   = pathogenic_ranges[2], pathogenic_ranges[3]
+    path_min, path_max     = pathogenic_ranges[4], pathogenic_ranges[5]
 
-    # 2. OVERRIDE WITH USER INPUTS IF PROVIDED
+    # Override with custom user cutoffs if provided
     if custom_cutoffs and isinstance(custom_cutoffs, dict):
         benign_max = custom_cutoffs.get("benign_max", benign_max)
-        inter_min = custom_cutoffs.get("inter_min", inter_min)
-        inter_max = custom_cutoffs.get("inter_max", inter_max)
-        path_min = custom_cutoffs.get("path_min", path_min)
+        inter_min  = custom_cutoffs.get("inter_min", inter_min)
+        inter_max  = custom_cutoffs.get("inter_max", inter_max)
+        path_min   = custom_cutoffs.get("path_min", path_min)
 
-    # 1. EVALUATE INDIVIDUAL ALLELE-SPECIFIC TAGS
+    # 1. EVALUATE INDIVIDUAL ALLELE STATES
     Allele_states = []
 
     for each_allele in subject_status:
-        subject_copy = each_allele[1]
+        subject_motif = str(each_allele[0]).strip().upper()
+        subject_copy  = each_allele[1]
 
-        # Determine individual allele pathogenicity state based purely on length bounds
-        if path_min != -1 and subject_copy >= path_min:
-            allele_length_state = 2
-        elif inter_min != -1 and inter_max != -1 and (inter_min <= subject_copy <= inter_max):
-            allele_length_state = 1
-        elif benign_max != -1 and subject_copy <= benign_max:
-            allele_length_state = 0
-        else:
-            # Safe distance fallback ignoring -1 placeholders
-            valid_upper_bounds = [b for b in [benign_max, inter_max] if b != -1]
-            if valid_upper_bounds and subject_copy <= max(valid_upper_bounds):
-                allele_length_state = 0
+        canonical_sub_motif = get_canonical_motif(subject_motif)
+
+        # Check explicit membership
+        is_explicitly_benign = (
+            subject_motif in benign_motifs or 
+            canonical_sub_motif in benign_motifs
+        )
+
+        is_pathogenic_motif_match = (
+            "ALL" in effective_pathogenic_motifs or
+            subject_motif in effective_pathogenic_motifs or
+            canonical_sub_motif in effective_pathogenic_motifs
+        )
+
+        is_registered_motif = (
+            "ALL" in all_registered_locus_motifs or
+            subject_motif in all_registered_locus_motifs or
+            canonical_sub_motif in all_registered_locus_motifs
+        )
+
+        # EVALUATION LOGIC MATRIX
+        if is_explicitly_benign:
+            allele_state = 0  # Benign
+        elif is_pathogenic_motif_match:
+            if path_min != -1 and subject_copy >= path_min:
+                allele_state = 2  # Pathogenic
+            elif inter_min != -1 and inter_max != -1 and (inter_min <= subject_copy <= inter_max):
+                allele_state = 1  # Intermediate
+            elif benign_max != -1 and subject_copy <= benign_max:
+                allele_state = 0  # Benign
             else:
-                allele_length_state = 0
+                allele_state = 0  # Default benign length fallback
+        elif not is_registered_motif:
+            # Motif not found in single_motif, benign_motif, or pathogenic_motif
+            allele_state = 3  # Unknown
+        else:
+            allele_state = 0  # Benign fallback
 
-        Allele_states.append(allele_length_state)
+        Allele_states.append(allele_state)
 
-    # Ensure Allele_states is non-empty
     if not Allele_states:
         return "NOT_TRACKED", inheritance_mode, []
 
@@ -1093,15 +1134,20 @@ def pathogenicity_check(coordinates, subject_status, custom_cutoffs=None):
     )
 
     if is_dominant:
-        # Dominant: Maximum severity allele determines overall status
-        Subject_health = health_states.get(max(Allele_states), "Benign")
+        # Dominant: Highest priority allele severity determines sample status
+        # Severity priority: Pathogenic (2) > Intermediate (1) > Unknown (3) > Benign (0)
+        severity_priority = {2: 4, 1: 3, 3: 2, 0: 1}
+        top_allele = max(Allele_states, key=lambda s: severity_priority.get(s, 0))
+        Subject_health = health_states.get(top_allele, "Benign")
     else: 
-        # Recessive: Requires both alleles to be pathogenic/intermediate
+        # Recessive
         if len(allele_state_set) == 1:
             Subject_health = health_states.get(Allele_states[0], "Benign")
         elif 0 in allele_state_set: 
-            # If carrying one benign allele in recessive, overall sample stays Benign
+            # One benign allele in recessive keeps overall sample Benign
             Subject_health = "Benign"
+        elif 3 in allele_state_set and 2 not in allele_state_set:
+            Subject_health = "Unknown"
         else:
             Subject_health = health_states.get(min(Allele_states), "Benign")
 

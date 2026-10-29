@@ -14,6 +14,7 @@ import Legend from "./Legend";
 import SamplePicker from "./SamplePicker";
 import DownloadManager from "./DownloadManager";
 import CutoffModal from "./CutoffModal";
+import { reevaluateLocusSamples } from "../utils/pathogenicityUtils";
 
 const safeJson = (s) => {
   if (!s) return null;
@@ -65,6 +66,8 @@ export default function Viewer() {
       [motif]: newColor
     }));
   };
+  // State for custom motif rules
+  const [customMotifCutoffs, setCustomMotifCutoffs] = useState({});
 
   const {
     loading, error, setError, pages, currentPageIndex, selectedIdx,
@@ -95,7 +98,15 @@ export default function Viewer() {
   }, [pages, currentPageIndex, selectedIdx]);
   
   const currentRows = pages[currentPageIndex] || [];
-  const row = currentRows[selectedIdx] || {};
+  const rawRow = currentRows[selectedIdx] || {};
+
+  // 2. Wrap rawRow in dynamic re-evaluation
+  const row = useMemo(() => {
+    if (!rawRow || !rawRow.Chrom) return rawRow;
+
+    // Re-evaluates sample/allele pathogenicity tags dynamically on custom rule changes
+    return reevaluateLocusSamples(rawRow, customCutoffs, customMotifCutoffs, defaultCutoffs);
+  }, [rawRow, customCutoffs, customMotifCutoffs, defaultCutoffs]);
 
   React.useEffect(() => {
     if (row.Chrom) {
@@ -185,6 +196,34 @@ export default function Viewer() {
     }
     return m || 100; 
   }, [row, selectedSampleIndices, availableSamples]);
+
+  // Extract all unique repeat motifs present in the active locus/legend
+  const allAvailableMotifs = useMemo(() => {
+    if (!row || !row.Chrom) return [];
+    const motifSet = new Set();
+
+    if (row.Motif && row.Motif !== "NA") {
+      motifSet.add(row.Motif.toUpperCase());
+    }
+
+    if (row.samples) {
+      Object.values(row.samples).forEach((sample) => {
+        if (sample && typeof sample === "object" && Array.isArray(sample.parsedDecomp)) {
+          sample.parsedDecomp.forEach((track) => {
+            if (track && Array.isArray(track.motifs)) {
+              track.motifs.forEach((m) => {
+                if (m && !m.includes("N_REPETITIVE") && !m.includes("FLANK")) {
+                  motifSet.add(m.trim().toUpperCase());
+                }
+              });
+            }
+          });
+        }
+      });
+    }
+
+    return Array.from(motifSet).sort();
+  }, [row]);
 
   // DYNAMIC MEASUREMENT METRICS
   const RIGHT_MARGIN = 30;
@@ -345,6 +384,7 @@ export default function Viewer() {
         
         <div ref={visualizerRef} style={{ width: `${BASE_WIDTH}px`, border: "0.0625em solid #eee", borderRadius: "0.625em", background: "#fff", flexShrink: 0 }}>
           <VisualizerCanvas 
+            key={`${row?.Chrom}-${row?.Start}-${JSON.stringify(customMotifCutoffs)}-${JSON.stringify(customCutoffs)}`}
             data={row}
             viewMode={effectiveViewMode}
             tagViewMode={tagViewMode}
@@ -375,13 +415,13 @@ export default function Viewer() {
             style={{
               width: "100%",
               padding: "0.5em 0.8em",
-              background: "#ffffff",
-              color: "#2e7d32",
+              background: "#2e7d32",
+              color: "#ffffff",
               border: "0.0625em solid #2e7d32",
               borderRadius: "0.375em",
               cursor: "pointer",
               fontWeight: "700",
-              fontSize: `${currentFontSize - 1}px`,
+              fontSize: `${currentFontSize}px`,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -436,11 +476,20 @@ export default function Viewer() {
         cutoffs={customCutoffs}
         defaultCutoffs={defaultCutoffs}
         motif={row?.Motif}
-        onApply={(newCutoffs) => {
-          updateCutoffs(newCutoffs);
+        pathogenicMotifsList={defaultCutoffs?.pathogenicMotifs || [row?.Motif].filter(Boolean)}
+        allAvailableMotifs={allAvailableMotifs} // <-- POPULATES THE DROPDOWN
+        customMotifCutoffs={customMotifCutoffs}
+        onApply={(payload) => {
+          if (payload.mainCutoffs) {
+            updateCutoffs(payload.mainCutoffs);
+          }
+          if (payload.customMotifCutoffs) {
+            setCustomMotifCutoffs(payload.customMotifCutoffs);
+          }
         }}
         onRestore={() => {
           resetCutoffs();
+          setCustomMotifCutoffs({});
         }}
         baseFontSize={currentFontSize}
       />

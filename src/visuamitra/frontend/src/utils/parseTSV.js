@@ -1,5 +1,45 @@
 import { getCanonicalMotif } from "./colorUtils";
 
+// Helper for client-side pathogenicity evaluation
+export function evaluateAllelePathogenicity(alleleMotif, repeatCount, defaultCutoffs = {}, customRules = {}) {
+  if (!alleleMotif || alleleMotif === "NA") return 0; // Benign
+
+  const normMotif = String(alleleMotif).trim().toUpperCase();
+  const canonicalMotif = getCanonicalMotif(normMotif);
+
+  // 1. Check Custom Motif Overrides
+  const activeCustomRule = customRules[normMotif] || customRules[canonicalMotif];
+  if (activeCustomRule) {
+    const { benignMax, interMin, interMax, pathMin } = activeCustomRule;
+    if (pathMin !== null && pathMin !== undefined && repeatCount >= pathMin) return 2; // Pathogenic
+    if (interMin !== null && interMax !== null && repeatCount >= interMin && repeatCount <= interMax) return 1; // Intermediate
+    if (benignMax !== null && repeatCount <= benignMax) return 0; // Benign
+    return 0;
+  }
+
+  // 2. Check Standard Pathogenic Motifs
+  const defaultPathoMotifs = (defaultCutoffs.pathogenicMotifs || [defaultCutoffs.Motif])
+    .filter(Boolean)
+    .map(m => String(m).trim().toUpperCase());
+
+  const isPathoMatch = defaultPathoMotifs.includes(normMotif) || defaultPathoMotifs.includes(canonicalMotif);
+
+  if (isPathoMatch) {
+    const pathMin = defaultCutoffs.pathMin;
+    const interMin = defaultCutoffs.interMin;
+    const interMax = defaultCutoffs.interMax;
+    const benignMax = defaultCutoffs.benignMax;
+
+    if (pathMin !== null && pathMin !== undefined && repeatCount >= pathMin) return 2; // Pathogenic
+    if (interMin !== null && interMax !== null && repeatCount >= interMin && repeatCount <= interMax) return 1; // Intermediate
+    if (benignMax !== null && repeatCount <= benignMax) return 0; // Benign
+    return 0;
+  }
+
+  // 3. Off-target / non-pathogenic motif expansion defaults to Benign (0)
+  return 0;
+}
+
 export function parseTSV(text) {
   if (!text) return [];
 
@@ -32,8 +72,8 @@ export function parseTSV(text) {
       try {
         const jsonReady = str
           .replace(/'/g, '"')
-          .replace(/\bNone\b/g, 'null'); 
-        
+          .replace(/\bNone\b/g, 'null');
+
         return JSON.parse(jsonReady);
       } catch (err) {
         console.warn("Parse error for string:", str, err);
@@ -62,7 +102,7 @@ export function parseTSV(text) {
       if (!Array.isArray(arr) || !Array.isArray(arr[0]) || !Array.isArray(arr[1])) {
         return { motifs: [], lengths: [], copies: [] };
       }
-      
+
       const rawMotifs = arr[0];
       const rawLengths = arr[1];
       const safeRefMotif = String(rMotif || "").toUpperCase();
@@ -77,16 +117,16 @@ export function parseTSV(text) {
         const rawUpper = String(m || "").toUpperCase().trim();
         const mLen = rawUpper.length || 1;
         const calculatedCopies = len / mLen;
-        
+
         const isNonRepetitive = calculatedCopies <= 1 || rawUpper.includes("N_REPETITIVE") || rawUpper.includes("FLANK");
         const activeMotifKey = isNonRepetitive ? rawUpper : getCanonicalMotif(m, safeRefMotif);
         const copies = isNonRepetitive ? calculatedCopies : len / (activeMotifKey.length || 1);
-        
+
         if (finalMotifs.length > 0 && finalMotifs[finalMotifs.length - 1] === activeMotifKey) {
           finalLengths[finalLengths.length - 1] += len;
           finalCopies[finalCopies.length - 1] += copies;
         } else {
-          finalMotifs.push(activeMotifKey); 
+          finalMotifs.push(activeMotifKey);
           finalLengths.push(len);
           finalCopies.push(copies);
         }
@@ -95,8 +135,8 @@ export function parseTSV(text) {
       return { motifs: finalMotifs, lengths: finalLengths, copies: finalCopies };
     };
 
-    let parsedDecomp = Array.isArray(rawDecomp) 
-      ? rawDecomp.map(track => transformTrack(track, obj.Motif)) 
+    let parsedDecomp = Array.isArray(rawDecomp)
+      ? rawDecomp.map(track => transformTrack(track, obj.Motif))
       : [];
 
     const sampleAlleleTracks = parsedDecomp.slice(1);
@@ -113,9 +153,9 @@ export function parseTSV(text) {
     if (sampleAlleleTracks.length === 0) {
       sampleAlleleTracks.push({ motifs: [], lengths: [], copies: [] });
     }
-      
+
     const trackLengths = (Array.isArray(sequences) ? sequences : []).map(seq => seq?.length || 0);
-    
+
     while (trackLengths.length < sampleAlleleTracks.length) {
       trackLengths.push(0);
     }
@@ -129,16 +169,33 @@ export function parseTSV(text) {
     const rawLpmStr = obj.LPM || "NA";
     const lpmArray = rawLpmStr !== "NA" ? rawLpmStr.split(/[:|,/]/) : ["NA", "NA"];
     const maxSampleTrackLen = trackLengths.length > 0 ? Math.max(...trackLengths) : 0;
-    
+
     const pathogenicityVal = obj.Pathogenicity ? obj.Pathogenicity.trim() : "NA";
     const rawInheritance = obj.Inheritance || fields[18] || "NA";
     const inheritanceVal = rawInheritance ? rawInheritance.trim() : "NA";
 
+    // Evaluate sample allele tracks with client-side overrides
+    const evaluatedAlleleStates = sampleAlleleTracks.map(track => {
+      const primaryMotif = track.motifs[0] || obj.Motif;
+      const copyCount = track.copies.reduce((acc, c) => acc + c, 0);
+      return evaluateAllelePathogenicity(
+        primaryMotif, 
+        copyCount, 
+        {
+          pathMin: Number(obj.pathogenic_min) || null,
+          interMin: Number(obj.intermediate_min) || null,
+          interMax: Number(obj.intermediate_max) || null,
+          benignMax: Number(obj.benign_max) || null,
+          Motif: obj.Motif
+        }
+      );
+    });
+
     // Attach AllelePathogenicity to sampleData 
-    const sampleData = { 
-      ...obj, 
-      alleleLen1: aLen1, 
-      alleleLen2: aLen2, 
+    const sampleData = {
+      ...obj,
+      alleleLen1: aLen1,
+      alleleLen2: aLen2,
       lpm: lpmArray,
       trackLengths: trackLengths,
       sequences: sequences,
@@ -147,13 +204,13 @@ export function parseTSV(text) {
       parsedDecomp: sampleAlleleTracks,
       Pathogenicity: pathogenicityVal,
       Inheritance: inheritanceVal,
-      AllelePathogenicity: parsedAllelePath // <-- NOW ATTACHED
+      AllelePathogenicity: parsedAllelePath.length > 0 ? parsedAllelePath :evaluatedAlleleStates
     };
 
     if (!groupedData.has(locusKey)) {
       const actualRefTrack = (Array.isArray(rawDecomp) && rawDecomp.length > 0)
-          ? transformTrack(rawDecomp[0], obj.Motif)
-          : { motifs: [], lengths: [], copies: [] };
+        ? transformTrack(rawDecomp[0], obj.Motif)
+        : { motifs: [], lengths: [], copies: [] };
 
       groupedData.set(locusKey, {
         Chrom: chrom, Start: start, End: end,
@@ -176,12 +233,12 @@ export function parseTSV(text) {
 
     const locus = groupedData.get(locusKey);
     locus.samples[sIdx] = sampleData;
-    
+
     const sName = obj.SampleID;
     if (sName && sName !== "NA") {
       locus.samples[sName] = sampleData;
     }
-    
+
     locus.maxAlleleLen = Math.max(locus.maxAlleleLen, maxSampleTrackLen);
   });
 
