@@ -1,7 +1,7 @@
 import React from "react";
 import DecompositionPlot from "../DecompositionPlot";
 import MethylationPlot from "../MethylationPlot";
-import OverviewDashboard from "../OverviewDashboard";
+import OverviewDashboard from "../overviewtab/OverviewDashboard";
 import Axis from "../Axis";
 
 const safeJson = (s) => {

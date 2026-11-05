@@ -1,4 +1,6 @@
-import React from "react";
+// OverviewDashboard.jsx
+import React, { useState, useMemo, useRef } from "react";
+import { useFloating, useHover, useFocus, useDismiss, useRole, useInteractions, offset, flip, shift, FloatingPortal } from "@floating-ui/react";
 
 // Helper to add controlled visual jitter to overlapping coordinates
 const applyJitter = (val, spread = 0.5) => (val !== null && val !== undefined ? val + (Math.random() - 0.5) * spread : val);
@@ -120,14 +122,150 @@ const extractLpmFromDecompTrack = (track) => {
   return candidateValues.length > 0 ? Math.max(...candidateValues) : null;
 };
 
+// CATEGORICAL PALETTES & COLOR GENERATOR
+const KNOWN_PALETTES = {
+  Gender: { Male: "#1f77b4", Female: "#e377c2", Unknown: "#9467bd", M: "#1f77b4", F: "#e377c2" },
+  Sex: { Male: "#1f77b4", Female: "#e377c2", 1: "#1f77b4", 2: "#e377c2", M: "#1f77b4", F: "#e377c2" },
+  Population: { EUR: "#2ca02c", AFR: "#ff7f0e", EAS: "#d62728", SAS: "#9467bd", AMR: "#8c564b" }
+};
+
+const FALLBACK_SWATCHES = [
+  "#2478d1", "#eb1c3f", "#2ca02c", "#ff7f0e", "#9467bd", 
+  "#8c564b", "#e377c2", "#17becf", "#bcbd22", "#7f7f7f"
+];
+
+const getGroupColor = (category, value, index = 0) => {
+  if (!value) return "#94a3b8";
+  const strVal = String(value).trim();
+  
+  for (const catKey of Object.keys(KNOWN_PALETTES)) {
+    if (category.toLowerCase().includes(catKey.toLowerCase())) {
+      const matched = KNOWN_PALETTES[catKey][strVal] || KNOWN_PALETTES[catKey][strVal.toUpperCase()];
+      if (matched) return matched;
+    }
+  }
+
+  return FALLBACK_SWATCHES[index % FALLBACK_SWATCHES.length];
+};
+
 export default function OverviewDashboard({ data, selectedSamples = [], availableSamples = [], baseFontSize = 13 }) {
   const row = data; 
-  
+
+  // Metadata State
+  const [metadataMap, setMetadataMap] = useState({});
+  const [availableCategories, setAvailableCategories] = useState([]);
+  const [selectedCategory, setSelectedCategory] = useState("AlleleType");
+  const fileInputRef = useRef(null);
+
+  // Floating UI Tooltip State
+  const [isOpen, setIsOpen] = useState(false);
+  const [activePt, setActivePt] = useState(null);
+
+  const { refs, floatingStyles, context } = useFloating({
+    open: isOpen,
+    onOpenChange: setIsOpen,
+    middleware: [offset(10), flip(), shift({ padding: 10 })],
+    placement: "top"
+  });
+
+  const hover = useHover(context, { restMs: 0, delay: { open: 0, close: 0 } });
+  const focus = useFocus(context);
+  const dismiss = useDismiss(context);
+  const role = useRole(context, { role: "tooltip" });
+
+  const { getFloatingProps } = useInteractions([hover, focus, dismiss, role]);
+
+  // FIXED: Variable names clientX and clientY mapped cleanly to virtual reference
+  const handlePointHover = (e, pt) => {
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+
+    refs.setPositionReference({
+      getBoundingClientRect() {
+        return {
+          width: 0,
+          height: 0,
+          x: clientX,
+          y: clientY,
+          top: clientY,
+          left: clientX,
+          right: clientX,
+          bottom: clientY
+        };
+      }
+    });
+
+    setActivePt(pt);
+    setIsOpen(true);
+  };
+
+  const handlePointLeave = () => {
+    setIsOpen(false);
+  };
+
+  // FIXED: Font calculation math formatted correctly without stray hyphen-newlines
   const rootFontSizeRem = `${(baseFontSize / 16).toFixed(4)}rem`;
   const subTitleFontSizeEm = `${((baseFontSize + 2) / baseFontSize).toFixed(4)}em`;
   const legendFontSizeEm = `${((baseFontSize - 1) / baseFontSize).toFixed(4)}em`;
   const metaFontSizeEm = `${((baseFontSize - 2) / baseFontSize).toFixed(4)}em`;
   const tickFontSizeEm = `${((baseFontSize - 3) / baseFontSize).toFixed(4)}em`;
+
+  const handleFileUpload = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const text = event.target.result;
+        const delimiter = file.name.endsWith(".tsv") || text.includes("\t") ? "\t" : ",";
+        const lines = text.split(/\r?\n/).filter((l) => l.trim() && !l.startsWith("#"));
+
+        if (lines.length < 2) {
+          alert("Uploaded file is empty or missing data rows.");
+          return;
+        }
+
+        const headers = lines[0].split(delimiter).map((h) => h.trim().replace(/^"|"$/g, ""));
+        const sampleIdIdx = headers.findIndex((h) => 
+          ["sampleid", "sample_id", "sample", "id", "individual"].includes(h.toLowerCase())
+        );
+
+        if (sampleIdIdx === -1) {
+          alert("Missing required 'SampleID' or 'Sample' header column in CSV/TSV.");
+          return;
+        }
+
+        const categories = headers.filter((_, idx) => idx !== sampleIdIdx);
+        const map = {};
+
+        for (let i = 1; i < lines.length; i++) {
+          const fields = lines[i].split(delimiter).map((f) => f.trim().replace(/^"|"$/g, ""));
+          const sId = fields[sampleIdIdx];
+          if (!sId) continue;
+
+          const attrs = {};
+          headers.forEach((h, idx) => {
+            if (idx !== sampleIdIdx) {
+              attrs[h] = fields[idx] || "Unassigned";
+            }
+          });
+
+          map[sId] = attrs;
+          map[sId.split('-')[0]] = attrs;
+        }
+
+        setMetadataMap(map);
+        setAvailableCategories(categories);
+        if (categories.length > 0) {
+          setSelectedCategory(categories[0]);
+        }
+      } catch (err) {
+        alert(`Failed to parse metadata file: ${err.message}`);
+      }
+    };
+    reader.readAsText(file);
+  };
 
   if (!row || !row.samples || selectedSamples.length === 0) {
     return (
@@ -141,8 +279,8 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
   const lpmScatterPoints = [];
   let discoveredMotif = row.Motif || "NA";
 
-  const allele1Color = "#2478d1"; 
-  const allele2Color = "#eb1c3f"; 
+  const defaultAllele1Color = "#2478d1"; 
+  const defaultAllele2Color = "#eb1c3f"; 
 
   selectedSamples.forEach((sampleIdent, idx) => {
     const fullSampleName = typeof sampleIdent === "number" ? availableSamples[sampleIdent] : sampleIdent;
@@ -164,7 +302,8 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
 
     if (!sample) return;
 
-    // 1. Calculate allele lengths
+    const sampleMeta = metadataMap[fullSampleName] || metadataMap[samplePrefix] || metadataMap[sample?.SampleID] || {};
+
     const track1Len = sample.parsedDecomp?.[0]?.lengths?.reduce((a, b) => a + (Number(b) || 0), 0) || 0;
     const track2Len = sample.parsedDecomp?.[1]?.lengths?.reduce((a, b) => a + (Number(b) || 0), 0) || 0;
     
@@ -176,7 +315,6 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
 
     if (!hasValidLen1 && !hasValidLen2) return;
 
-    // 2. Process Methylation Data
     const rawMeth = sample.Mean_meth || sample.meanMeth;
     const hasMethData = rawMeth && rawMeth !== "NA" && rawMeth !== "." && rawMeth !== ".,." && rawMeth !== "";
 
@@ -186,6 +324,7 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
       const m2 = rawM2 > 1.0 ? rawM2 / 100 : rawM2;
 
       if (hasValidLen1 && !isNaN(m1)) {
+        const groupVal = selectedCategory === "AlleleType" ? "Allele 1" : (sampleMeta[selectedCategory] || "Unassigned");
         scatterPoints.push({
           sampleId: displayName,
           fullName: fullSampleName || displayName,
@@ -194,12 +333,15 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
           methylation: applyJitter(m1, 0.012),
           rawMethylation: m1,
           alleleType: "Allele 1",
+          groupVal,
+          metadata: sampleMeta,
           shape: "circle",
-          color: allele1Color
+          defaultColor: defaultAllele1Color
         });
       }
 
       if (hasValidLen2 && !isNaN(m2)) {
+        const groupVal = selectedCategory === "AlleleType" ? "Allele 2" : (sampleMeta[selectedCategory] || "Unassigned");
         scatterPoints.push({
           sampleId: displayName,
           fullName: fullSampleName || displayName,
@@ -208,13 +350,14 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
           methylation: applyJitter(m2, 0.012),
           rawMethylation: m2,
           alleleType: "Allele 2",
+          groupVal,
+          metadata: sampleMeta,
           shape: "diamond",
-          color: allele2Color
+          defaultColor: defaultAllele2Color
         });
       }
     }
 
-    // 3. Process LPM Copy Numbers
     let a1LpmCount = null;
     let a2LpmCount = null;
 
@@ -258,31 +401,50 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
     }
 
     if (hasValidLen1 && a1LpmCount !== null) {
+      const groupVal = selectedCategory === "AlleleType" ? "Allele 1" : (sampleMeta[selectedCategory] || "Unassigned");
       lpmScatterPoints.push({
         sampleId: displayName,
         fullName: fullSampleName || displayName,
-        alleleLength: applyJitter(len1, 0.6),    // Jittered X coordinate
-        rawAlleleLength: len1,                   // Pure X for Tooltip
-        lpmCount: applyJitter(a1LpmCount, 0.22), // Jittered Y coordinate
-        rawLpmCount: a1LpmCount,                 // Pure Y for Tooltip
+        alleleLength: applyJitter(len1, 0.6),
+        rawAlleleLength: len1,
+        lpmCount: applyJitter(a1LpmCount, 0.22),
+        rawLpmCount: a1LpmCount,
         alleleType: "Allele 1",
+        groupVal,
+        metadata: sampleMeta,
         shape: "circle",
-        color: allele1Color
+        defaultColor: defaultAllele1Color
       });
     }
 
     if (hasValidLen2 && a2LpmCount !== null) {
+      const groupVal = selectedCategory === "AlleleType" ? "Allele 2" : (sampleMeta[selectedCategory] || "Unassigned");
       lpmScatterPoints.push({
         sampleId: displayName,
         fullName: fullSampleName || displayName,
-        alleleLength: applyJitter(len2, 0.6),    // Jittered X coordinate
-        rawAlleleLength: len2,                   // Pure X for Tooltip
-        lpmCount: applyJitter(a2LpmCount, 0.22), // Jittered Y coordinate
-        rawLpmCount: a2LpmCount,                 // Pure Y for Tooltip
+        alleleLength: applyJitter(len2, 0.6),
+        rawAlleleLength: len2,
+        lpmCount: applyJitter(a2LpmCount, 0.22),
+        rawLpmCount: a2LpmCount,
         alleleType: "Allele 2",
+        groupVal,
+        metadata: sampleMeta,
         shape: "diamond",
-        color: allele2Color
+        defaultColor: defaultAllele2Color
       });
+    }
+  });
+
+  const activeGroupValues = Array.from(
+    new Set([...scatterPoints, ...lpmScatterPoints].map((p) => p.groupVal))
+  ).sort();
+
+  const groupColorMap = {};
+  activeGroupValues.forEach((gVal, i) => {
+    if (selectedCategory === "AlleleType") {
+      groupColorMap[gVal] = gVal === "Allele 1" ? defaultAllele1Color : defaultAllele2Color;
+    } else {
+      groupColorMap[gVal] = getGroupColor(selectedCategory, gVal, i);
     }
   });
 
@@ -294,7 +456,6 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
     );
   }
 
-  // Calculate scales using clean raw lengths & values
   const allLengths = [...scatterPoints, ...lpmScatterPoints].map(p => p.rawAlleleLength);
   const maxAxisLen = allLengths.length > 0 ? Math.max(...allLengths, 50) * 1.12 : 500;
   
@@ -311,33 +472,95 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
   const getYMeth = (meth) => padding.top + plotHeight - (meth * plotHeight);
   const getYLpm = (count) => padding.top + plotHeight - ((count / maxLpmAxisVal) * plotHeight);
 
-  // Set radius and opacity tuned for dense overlapping clusters
   const pointRadius = lpmScatterPoints.length > 100 ? 3.5 : 4.5;
   const pointOpacity = 1.0;
 
   return (
-    <div style={{ width: "100%", background: "#fff", padding: "1.25em", borderRadius: "0.625em", border: "0.0625em solid #eee", boxSizing: "border-box", fontSize: rootFontSizeRem }}>
+    <div style={{ width: "100%", background: "#fff", padding: "1.25em", borderRadius: "0.625em", border: "0.0625em solid #eee", boxSizing: "border-box", fontSize: rootFontSizeRem, display: "flex", flexDirection: "column", gap: "1.25em" }}>
       
-      {/* TEXT LEGEND SUBHEADER */}
-      <div style={{ borderBottom: "0.0625em solid #f0f0f0", paddingBottom: "0.875em", marginBottom: "1.5em", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      {/* HEADER BAR WITH METADATA FILE UPLOAD & CLASSIFICATION DROPDOWN */}
+      <div style={{ borderBottom: "0.0625em solid #f0f0f0", paddingBottom: "1em", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1em" }}>
         <div>
-          <div style={{ fontSize: subTitleFontSizeEm, color: "#555" }}>
-            <strong>Cross-sample-wide statistics</strong>
+          <div style={{ fontSize: subTitleFontSizeEm, color: "#1e293b", fontWeight: "700" }}>
+            Cross-sample-wide statistics
+          </div>
+          <div style={{ fontSize: metaFontSizeEm, color: "#64748b", marginTop: "0.2em" }}>
+            {Object.keys(metadataMap).length > 0 
+              ? `✓ Custom metadata attached (${Object.keys(metadataMap).length} samples)` 
+              : "Upload CSV/TSV metadata to classify cohort data"}
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "1em", fontSize: legendFontSizeEm, color: "#555" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.375em" }}>
-            <span style={{ width: "0.5625em", height: "0.5625em", borderRadius: "50%", backgroundColor: allele1Color, display: "inline-block" }}></span>
-            <span>Allele 1</span>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.375em" }}>
-            <svg width="10" height="10" viewBox="0 0 10 10" style={{ display: "inline-block", verticalAlign: "middle" }}>
-              <polygon points="5,0 10,5 5,10 0,5" fill={allele2Color} />
-            </svg>
-            <span>Allele 2</span>
+        {/* CONTROLS */}
+        <div style={{ display: "flex", alignItems: "center", gap: "1em" }}>
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            style={{
+              padding: "0.45em 0.85em",
+              background: "#1e293b",
+              color: "#ffffff",
+              border: "none",
+              borderRadius: "0.375em",
+              cursor: "pointer",
+              fontWeight: "600",
+              fontSize: legendFontSizeEm,
+              display: "flex",
+              alignItems: "center",
+              gap: "0.4em",
+              boxShadow: "0 1px 2px rgba(0,0,0,0.08)"
+            }}
+          >
+            📁 Upload Metadata (CSV/TSV)
+          </button>
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleFileUpload}
+            accept=".csv,.tsv,.txt,.ped"
+            style={{ display: "none" }}
+          />
+
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5em" }}>
+            <label style={{ fontWeight: "700", color: "#334155", fontSize: legendFontSizeEm }}>
+              Classify By:
+            </label>
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              style={{
+                padding: "0.4em 0.75em",
+                borderRadius: "0.375em",
+                border: "0.0625em solid #cbd5e1",
+                fontSize: legendFontSizeEm,
+                fontWeight: "600",
+                color: "#0f172a",
+                background: "#ffffff",
+                outline: "none"
+              }}
+            >
+              <option value="AlleleType">Allele Index (Default)</option>
+              {availableCategories.map((cat) => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
+            </select>
           </div>
         </div>
+      </div>
+
+      {/* DYNAMIC LEGEND BADGES */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "1.25em", alignItems: "center", background: "#f8fafc", padding: "0.6em 1em", borderRadius: "0.375em", border: "1px solid #e2e8f0" }}>
+        <span style={{ fontWeight: "700", fontSize: legendFontSizeEm, color: "#475569" }}>
+          Group Legend ({selectedCategory}):
+        </span>
+        {activeGroupValues.map((gVal) => {
+          const color = groupColorMap[gVal];
+          return (
+            <div key={gVal} style={{ display: "flex", alignItems: "center", gap: "0.4em", fontSize: legendFontSizeEm, color: "#334155", fontWeight: "600" }}>
+              <span style={{ width: "0.625em", height: "0.625em", borderRadius: "50%", backgroundColor: color, display: "inline-block" }}></span>
+              <span>{gVal}</span>
+            </div>
+          );
+        })}
       </div>
 
       {/* GRID CONTAINER */}
@@ -393,14 +616,35 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
               const cx = getX(pt.alleleLength);
               const cy = getYMeth(pt.methylation);
               const r = pointRadius;
+              const color = groupColorMap[pt.groupVal] || pt.defaultColor;
+
               return (
                 <g key={`m-dots-${i}`}>
                   {pt.shape === "circle" ? (
-                    <circle cx={cx} cy={cy} r={r} fill={pt.color} fillOpacity={pointOpacity} stroke="#fff" strokeWidth={0.5} />
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={r}
+                      fill={color}
+                      fillOpacity={pointOpacity}
+                      stroke="#fff"
+                      strokeWidth={0.5}
+                      onMouseEnter={(e) => handlePointHover(e, pt)}
+                      onMouseLeave={handlePointLeave}
+                      style={{ cursor: "pointer" }}
+                    />
                   ) : (
-                    <polygon points={`${cx},${cy - r * 1.3} ${cx + r * 1.3},${cy} ${cx},${cy + r * 1.3} ${cx - r * 1.3},${cy}`} fill={pt.color} fillOpacity={pointOpacity} stroke="#fff" strokeWidth={0.5} />
+                    <polygon
+                      points={`${cx},${cy - r - 1.3} ${cx + r + 1.3},${cy} ${cx},${cy + r + 1.3} ${cx - r - 1.3},${cy}`}
+                      fill={color}
+                      fillOpacity={pointOpacity}
+                      stroke="#fff"
+                      strokeWidth={0.5}
+                      onMouseEnter={(e) => handlePointHover(e, pt)}
+                      onMouseLeave={handlePointLeave}
+                      style={{ cursor: "pointer" }}
+                    />
                   )}
-                  <title>{`${pt.fullName}\n${pt.alleleType}\nLength: ${pt.rawAlleleLength} bp\nMethylation: ${(pt.rawMethylation * 100).toFixed(1)}%`}</title>
                 </g>
               );
             })}
@@ -458,14 +702,35 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
               const cx = getX(pt.alleleLength);
               const cy = getYLpm(pt.lpmCount);
               const r = pointRadius;
+              const color = groupColorMap[pt.groupVal] || pt.defaultColor;
+
               return (
                 <g key={`lpm-dots-${i}`}>
                   {pt.shape === "circle" ? (
-                    <circle cx={cx} cy={cy} r={r} fill={pt.color} fillOpacity={pointOpacity} stroke="#fff" strokeWidth={0.5} />
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={r}
+                      fill={color}
+                      fillOpacity={pointOpacity}
+                      stroke="#fff"
+                      strokeWidth={0.5}
+                      onMouseEnter={(e) => handlePointHover(e, pt)}
+                      onMouseLeave={handlePointLeave}
+                      style={{ cursor: "pointer" }}
+                    />
                   ) : (
-                    <polygon points={`${cx},${cy - r * 1.3} ${cx + r * 1.3},${cy} ${cx},${cy + r * 1.3} ${cx - r * 1.3},${cy}`} fill={pt.color} fillOpacity={pointOpacity} stroke="#fff" strokeWidth={0.5} />
+                    <polygon
+                      points={`${cx},${cy - r - 1.3} ${cx + r + 1.3},${cy} ${cx},${cy + r + 1.3} ${cx - r - 1.3},${cy}`}
+                      fill={color}
+                      fillOpacity={pointOpacity}
+                      stroke="#fff"
+                      strokeWidth={0.5}
+                      onMouseEnter={(e) => handlePointHover(e, pt)}
+                      onMouseLeave={handlePointLeave}
+                      style={{ cursor: "pointer" }}
+                    />
                   )}
-                  <title>{`${pt.fullName}\n${pt.alleleType}\nA. length: ${pt.rawAlleleLength} bp\nLPM copynumber: ${pt.rawLpmCount}`}</title>
                 </g>
               );
             })}
@@ -473,6 +738,78 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
         </div>
 
       </div>
+
+      {/* FLOATING UI ZERO-DELAY HOVERCARD OVERLAY */}
+      {isOpen && activePt && (
+        <FloatingPortal>
+          <div
+            ref={refs.setFloating}
+            style={{
+              ...floatingStyles,
+              zIndex: 99999,
+              background: "rgba(15, 23, 42, 0.94)",
+              backdropFilter: "blur(6px)",
+              color: "#f8fafc",
+              padding: "0.65em 0.85em",
+              borderRadius: "0.5em",
+              boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 8px 10px -6px rgba(0, 0, 0, 0.3)",
+              border: "1px solid rgba(255, 255, 255, 0.15)",
+              fontSize: "0.82em",
+              pointerEvents: "none",
+              display: "flex",
+              flexDirection: "column",
+              gap: "0.3em",
+              minWidth: "180px"
+            }}
+            {...getFloatingProps()}
+          >
+            <div style={{ fontWeight: "700", color: "#38bdf8", borderBottom: "1px solid rgba(255, 255, 255, 0.15)", paddingBottom: "0.3em" }}>
+              {activePt.fullName}
+            </div>
+            
+            <div style={{ display: "grid", gridTemplateColumns: "auto auto", gap: "0.2em 0.8em" }}>
+              <span style={{ color: "#94a3b8" }}>Allele Type:</span>
+              <span style={{ fontWeight: "600" }}>{activePt.alleleType}</span>
+
+              <span style={{ color: "#94a3b8" }}>Allele Length:</span>
+              <span style={{ fontWeight: "600" }}>{activePt.rawAlleleLength} bp</span>
+
+              {activePt.rawMethylation !== undefined && (
+                <>
+                  <span style={{ color: "#94a3b8" }}>Methylation:</span>
+                  <span style={{ fontWeight: "600" }}>{(activePt.rawMethylation * 100).toFixed(1)}%</span>
+                </>
+              )}
+
+              {activePt.rawLpmCount !== undefined && (
+                <>
+                  <span style={{ color: "#94a3b8" }}>LPM Copies:</span>
+                  <span style={{ fontWeight: "600" }}>{activePt.rawLpmCount}</span>
+                </>
+              )}
+
+              {selectedCategory !== "AlleleType" && (
+                <>
+                  <span style={{ color: "#94a3b8" }}>{selectedCategory}:</span>
+                  <span style={{ fontWeight: "600", color: "#f43f5e" }}>{activePt.groupVal}</span>
+                </>
+              )}
+            </div>
+
+            {Object.keys(activePt.metadata || {}).length > 0 && selectedCategory === "AlleleType" && (
+              <div style={{ borderTop: "1px dashed rgba(255,255,255,0.15)", paddingTop: "0.3em", marginTop: "0.2em", display: "flex", flexDirection: "column", gap: "0.15em" }}>
+                {Object.entries(activePt.metadata).map(([k, v]) => (
+                  <div key={k} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.95em" }}>
+                    <span style={{ color: "#94a3b8" }}>{k}:</span>
+                    <span>{v}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </FloatingPortal>
+      )}
+
     </div>
   );
 }
