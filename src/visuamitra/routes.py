@@ -10,7 +10,11 @@ import base64
 import re
 from pathlib import Path
 
-from .visuamitra_script import visuamitra_data_extract_stream, extract_methcutoff
+from .visuamitra_script import (
+    visuamitra_data_extract_stream, 
+    extract_methcutoff, 
+    get_cached_overview_summary
+)
 
 router = APIRouter()
 
@@ -33,6 +37,94 @@ def numerical_sort_key(s):
     return [int(text) if text.isdigit() else text.lower() 
             for text in re.split('([0-9]+)', s)]
 
+@router.post("/vcf-overview-summary")
+async def vcf_overview_summary(
+    vcf: Any = File(None),
+    tbi: Any = File(None),
+    vcf_path: Optional[str] = Form(None),
+    tbi_path: Optional[str] = Form(None),
+    chr: str = Form(...),
+    start: int = Form(...),
+    end: int = Form(...),
+    benign_max: Optional[int] = Form(None),
+    inter_min: Optional[int] = Form(None),
+    inter_max: Optional[int] = Form(None),
+    path_min: Optional[int] = Form(None),
+):
+    working_vcf_path = ""
+    is_browser_upload = (vcf and hasattr(vcf, "filename") and vcf.filename)
+
+    # 1. Resolve from vcf_path or active session cache
+    if vcf_path and os.path.isabs(vcf_path):
+        working_vcf_path = vcf_path
+    elif _CLI_PATHS_CACHE.get("vcf") and os.path.exists(_CLI_PATHS_CACHE["vcf"]):
+        working_vcf_path = _CLI_PATHS_CACHE["vcf"]
+
+    # 2. Fallback: Save browser upload AND TBI to persistent session cache
+    elif is_browser_upload:
+        session_tmpdir = os.path.join(tempfile.gettempdir(), "visuamitra_active_session")
+        os.makedirs(session_tmpdir, exist_ok=True)
+
+        working_vcf_path = os.path.join(session_tmpdir, vcf.filename)
+        with open(working_vcf_path, "wb") as f:
+            shutil.copyfileobj(vcf.file, f)
+
+        # ENSURE TBI FILE IS COPIED TO SESSION DIRECTORY
+        if tbi and hasattr(tbi, "filename") and tbi.filename:
+            working_tbi_path = os.path.join(session_tmpdir, tbi.filename)
+            with open(working_tbi_path, "wb") as f:
+                shutil.copyfileobj(tbi.file, f)
+            _CLI_PATHS_CACHE["tbi"] = os.path.abspath(working_tbi_path)
+        else:
+            # Fallback: check if .tbi already exists or index it
+            expected_tbi = working_vcf_path + ".tbi"
+            if not os.path.exists(expected_tbi):
+                try:
+                    pysam.tabix_index(working_vcf_path, preset="vcf", force=True)
+                except Exception as idx_err:
+                    print(f"[WARNING] Auto tabix indexing failed: {idx_err}")
+
+        _CLI_PATHS_CACHE["vcf"] = os.path.abspath(working_vcf_path)
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="Active VCF session path not found on disk. Upload metadata or specify valid vcf_path."
+        )
+
+    # Check for index existence before running tabix queries
+    tbi_check_1 = working_vcf_path + ".tbi"
+    tbi_check_2 = working_vcf_path.rsplit(".", 1)[0] + ".tbi"
+    if not os.path.exists(tbi_check_1) and not os.path.exists(tbi_check_2):
+        try:
+            pysam.tabix_index(working_vcf_path, preset="vcf", force=True)
+        except Exception:
+            raise HTTPException(
+                status_code=400, 
+                detail=f"Failed to locate or generate Tabix index (.tbi) for '{os.path.basename(working_vcf_path)}'."
+            )
+
+    cutoffs_dict = {}
+    if benign_max is not None: cutoffs_dict["benign_max"] = benign_max
+    if inter_min is not None: cutoffs_dict["inter_min"] = inter_min
+    if inter_max is not None: cutoffs_dict["inter_max"] = inter_max
+    if path_min is not None: cutoffs_dict["path_min"] = path_min
+    
+    cutoffs_tuple = tuple(sorted(cutoffs_dict.items())) if cutoffs_dict else None
+
+    try:
+        summary_result = get_cached_overview_summary(
+            working_vcf_path, chr, start, end, cutoffs_tuple
+        )
+        if "error" in summary_result:
+            raise HTTPException(status_code=404, detail=summary_result["error"])
+
+        return summary_result
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Overview extraction failed: {str(e)}")
+
+# VCF METADATA ENDPOINT (WITH PERSISTENT SESSION CACHING)
 @router.post("/get-vcf-metadata")
 async def get_vcf_metadata(
     vcf: Optional[UploadFile] = File(None),
@@ -40,31 +132,27 @@ async def get_vcf_metadata(
 ):
     """Returns the list of samples and metadata description."""
     try:
-        # CASE 1: Browser Upload Mode
+        # CASE 1: Browser Upload Mode (Saves to persistent session path)
         if vcf and hasattr(vcf, "filename") and vcf.filename:
-            _CLI_PATHS_CACHE["vcf"] = None
-            _CLI_PATHS_CACHE["tbi"] = None
+            session_tmpdir = os.path.join(tempfile.gettempdir(), "visuamitra_active_session")
+            os.makedirs(session_tmpdir, exist_ok=True)
 
-            tmpdir = tempfile.mkdtemp(prefix="vcf_meta_")
-            actual_path = os.path.join(tmpdir, vcf.filename)
-            try:
-                with open(actual_path, "wb") as f:
-                    shutil.copyfileobj(vcf.file, f)
-                
-                # Defensive tuple handling
-                res = extract_methcutoff(actual_path)
-                cutoff_info = res[0] if len(res) > 0 else {}
-                total_samples = res[1] if len(res) > 1 else []
-                ref_genome = res[2] if len(res) > 2 else "hg38"
+            actual_vcf = os.path.join(session_tmpdir, vcf.filename)
+            with open(actual_vcf, "wb") as f:
+                shutil.copyfileobj(vcf.file, f)
 
-                return {
-                    "meth_cutoff": cutoff_info,
-                    "samples": total_samples,
-                    "ref_genome": ref_genome
-                }
-            finally:
-                if os.path.exists(actual_path):
-                    shutil.rmtree(tmpdir)
+            _CLI_PATHS_CACHE["vcf"] = os.path.abspath(actual_vcf)
+
+            res = extract_methcutoff(actual_vcf)
+            cutoff_info = res[0] if len(res) > 0 else {}
+            total_samples = res[1] if len(res) > 1 else []
+            ref_genome = res[2] if len(res) > 2 else "hg38"
+
+            return {
+                "meth_cutoff": cutoff_info,
+                "samples": total_samples,
+                "ref_genome": ref_genome
+            }
 
         # CASE 2: Local File System / CLI Mode
         env_vcf_path = os.environ.get("VISUAMITRA_VCF")
@@ -87,7 +175,6 @@ async def get_vcf_metadata(
                 _CLI_PATHS_CACHE["tbi"] = os.path.abspath(absolute_tbi_path) if absolute_tbi_path.exists() else None
                 
                 actual_path = absolute_vcf_path            
-                # Defensive tuple handling
                 res = extract_methcutoff(actual_path)
                 cutoff_info = res[0] if len(res) > 0 else {}
                 total_samples = res[1] if len(res) > 1 else []
@@ -105,6 +192,7 @@ async def get_vcf_metadata(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to read VCF metadata: {str(e)}")
 
+# TSV STREAM CURSOR ENDPOINT (FOR DECOMP / METHYLATION TABS)
 @router.post("/vcf-to-tsv-cursor")
 async def vcf_to_tsv_cursor(
     vcf: Any = File(None),
@@ -129,14 +217,11 @@ async def vcf_to_tsv_cursor(
         except ValueError:
             raise HTTPException(status_code=400, detail="Samples must be comma-separated integers")
 
-    # FIXED SOURCE LOGIC 
     working_vcf_path = ""
     tmpdir = None
 
-    # Detect if this request is a physical browser upload payload
     is_browser_upload = (vcf and hasattr(vcf, "filename") and vcf.filename)
 
-    # Resolve VCF: only look at memory cache if it's NOT a browser upload
     if vcf_path and os.path.isabs(vcf_path):
         resolved_vcf = vcf_path
     elif not is_browser_upload:
@@ -144,14 +229,13 @@ async def vcf_to_tsv_cursor(
     else:
         resolved_vcf = None
 
-    # Resolve TBI: only look at memory cache if it's NOT a browser upload
     if tbi_path and os.path.isabs(tbi_path):
         resolved_tbi = tbi_path
     elif not is_browser_upload:
         resolved_tbi = _CLI_PATHS_CACHE["tbi"]
     else:
         resolved_tbi = None
-    # CLI Mode / Cached Fallback
+
     if resolved_vcf:
         if not os.path.exists(resolved_vcf):
             raise HTTPException(
@@ -294,7 +378,6 @@ async def vcf_to_tsv_cursor(
     if inter_max is not None: custom_cutoffs["inter_max"] = inter_max
     if path_min is not None: custom_cutoffs["path_min"] = path_min
 
-    # If no cutoffs were supplied, set to None so default BED thresholds are used
     if not custom_cutoffs:
         custom_cutoffs = None
 

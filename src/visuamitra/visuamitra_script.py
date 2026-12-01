@@ -1152,3 +1152,132 @@ def pathogenicity_check(coordinates, subject_status, custom_cutoffs=None):
             Subject_health = health_states.get(min(Allele_states), "Benign")
 
     return (Subject_health, inheritance_mode, Allele_states)
+
+import functools
+
+def extract_locus_overview_summary(
+    vcf_path: str,
+    chr_name: str,
+    start_coord: int,
+    end_coord: int,
+    custom_cutoffs: dict = None
+) -> dict:
+    """
+    Lightweight, high-speed extractor for Overview tab.
+    Extracts summary statistics without heavy decomposition tracks.
+    """
+    if chr_name and not str(chr_name).startswith('chr'):
+        chr_name = f"chr{chr_name}"
+
+    try:
+        vcf_obj = pysam.TabixFile(vcf_path)
+    except Exception as e:
+        return {"error": f"Failed to open VCF index: {str(e)}"}
+
+    if chr_name not in set(vcf_obj.contigs):
+        vcf_obj.close()
+        return {"error": f"Chromosome {chr_name} not in VCF"}
+
+    search_start = max(0, int(start_coord) - 1)
+    search_end = int(end_coord)
+
+    locus_row = None
+    try:
+        for record in vcf_obj.fetch(chr_name, search_start, search_end):
+            parts = record.strip().split('\t')
+            if len(parts) >= 10 and parts[0] == chr_name and int(parts[1]) == start_coord:
+                locus_row = parts
+                break
+    finally:
+        vcf_obj.close()
+
+    if not locus_row:
+        return {"error": "Locus not found at coordinates"}
+
+    # Defensive tuple handling for extract_methcutoff
+    res = extract_methcutoff(vcf_path)
+    total_samples = res[1] if (isinstance(res, (tuple, list)) and len(res) > 1) else []
+
+    # FIX: Use split('=', 1) to limit split count to max 1 (prevents unpacking crash when '=' is in INFO values)
+    info_dict = {}
+    for x in locus_row[7].split(';'):
+        if '=' in x:
+            k, v = x.split('=', 1)
+            info_dict[k] = v
+
+    CHROM, START, REF = locus_row[0], locus_row[1], locus_row[3]
+    ALT = locus_row[4].split(',')
+    END = info_dict.get('END', START)
+    MOTIF = info_dict.get('MOTIF', 'NA')
+    MOTIF_SIZE = len(MOTIF)
+
+    format_fields = {TAG: idx for idx, TAG in enumerate(locus_row[8].split(':'))}
+    sample_fields = locus_row[9:]
+    all_sample_indices = list(range(len(sample_fields)))
+
+    # Collect sample metrics
+    SAMPLE_dict = sample_collector(
+        sample_fields, all_sample_indices, format_fields, ALT, 
+        False, None, REF, MOTIF_SIZE, MOTIF, [CHROM, START, END], 
+        custom_cutoffs=custom_cutoffs
+    )
+
+    extracted_samples = {}
+
+    for s_idx in all_sample_indices:
+        data = SAMPLE_dict.get(s_idx)
+        if data is None:
+            continue
+
+        s_name = total_samples[s_idx] if s_idx < len(total_samples) else f"S{s_idx}"
+        
+        # FIX: Safely unpack Subject_health tuple
+        health_info = data[9] if len(data) > 9 else ("NA", "NA", [])
+        if isinstance(health_info, (list, tuple)):
+            health_status = health_info[0] if len(health_info) > 0 else "NA"
+            inheritance_val = health_info[1] if len(health_info) > 1 else "NA"
+            allele_states = health_info[2] if len(health_info) > 2 else []
+        else:
+            health_status, inheritance_val, allele_states = "NA", "NA", []
+
+        # Extract sequence lengths
+        seqs = data[1] if isinstance(data[1], list) else []
+        allele_len_1 = len(seqs[1]) if len(seqs) > 1 else 0
+        allele_len_2 = len(seqs[2]) if len(seqs) > 2 else 0
+
+        extracted_samples[s_name] = {
+            "SampleID": s_name,
+            "SampleIdx": s_idx,
+            "GT": data[0],
+            "alleleLen1": allele_len_1,
+            "alleleLen2": allele_len_2,
+            "Mean_meth": data[6],
+            "LPM": data[8],
+            "Pathogenicity": health_status if health_status else "NA",
+            "Inheritance": str(inheritance_val) if inheritance_val else "NA",
+            "AllelePathogenicity": allele_states if allele_states else []
+        }
+
+    return {
+        "Chrom": CHROM,
+        "Start": START,
+        "End": END,
+        "Motif": MOTIF,
+        "samples": extracted_samples
+    }
+
+# IN-MEMORY LRU CACHE
+@functools.lru_cache(maxsize=1024)
+def get_cached_overview_summary(
+    vcf_path: str,
+    chr_name: str,
+    start_coord: int,
+    end_coord: int,
+    cutoffs_tuple: tuple = None
+) -> dict:
+    """
+    Caches processed overview summaries in RAM.
+    Repeated views of the same locus resolve in <1ms.
+    """
+    custom_cutoffs = dict(cutoffs_tuple) if cutoffs_tuple else None
+    return extract_locus_overview_summary(vcf_path, chr_name, start_coord, end_coord, custom_cutoffs)

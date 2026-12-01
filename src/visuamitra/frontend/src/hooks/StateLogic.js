@@ -179,20 +179,56 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
   const selectedSamplesStr = useMemo(() => JSON.stringify(selectedSampleIndices), [selectedSampleIndices]);
 
   const fetchPageTSV = useCallback(async (cursor, signal) => {
+    // EXTRACT TARGET LOCUS COORDINATES FROM ACTIVE ROW OR SEARCH INPUTS
+    const activeRow = pages[currentPageIndex]?.[selectedIdx];
+    const targetChr = activeRow?.Chrom || chr;
+    const targetStart = activeRow?.Start || start;
+    const targetEnd = activeRow?.End || endPos;
+
+    // OVERVIEW ENDPOINT ROUTING
+    if (viewMode === "overview" && targetChr && targetStart && targetEnd) {
+      const formData = new FormData();
+      
+      // Attach browser files so backend can seed cache on initial load if needed
+      if (vcfFile) formData.append("vcf", vcfFile);
+      if (tbiFile) formData.append("tbi", tbiFile);
+
+      formData.append("chr", targetChr);
+      formData.append("start", targetStart);
+      formData.append("end", targetEnd);
+
+      if (customCutoffs.benignMax !== null) formData.append("benign_max", customCutoffs.benignMax);
+      if (customCutoffs.interMin !== null) formData.append("inter_min", customCutoffs.interMin);
+      if (customCutoffs.interMax !== null) formData.append("inter_max", customCutoffs.interMax);
+      if (customCutoffs.pathMin !== null) formData.append("path_min", customCutoffs.pathMin);
+
+      const res = await fetch("/api/vcf-overview-summary", { 
+        method: "POST", 
+        body: formData, 
+        signal 
+      });
+
+      if (!res.ok) {
+        const errData = await res.json();
+        throw new Error(errData.detail || "Failed to fetch overview summary");
+      }
+
+      const overviewJson = await res.json();
+      return { overviewJson, nextCursor: null };
+    }
+
+    // DECOMPOSITION / METHYLATION ENDPOINT
     const formData = new FormData();
     formData.append("vcf", vcfFile);
     formData.append("tbi", tbiFile);
-    const dynamicPageSize = viewMode === "overview" ? 5000 : pageSize;
-    formData.append("page_size", dynamicPageSize);
+    formData.append("page_size", pageSize);
 
-    // PASS CUSTOM PATHOGENICITY RANGE CUTOFFS
     if (customCutoffs.benignMax !== null) formData.append("benign_max", customCutoffs.benignMax);
     if (customCutoffs.interMin !== null) formData.append("inter_min", customCutoffs.interMin);
     if (customCutoffs.interMax !== null) formData.append("inter_max", customCutoffs.interMax);
     if (customCutoffs.pathMin !== null) formData.append("path_min", customCutoffs.pathMin);
 
-    // DYNAMIC TARGET DETERMINATION
-    const targetIndices = viewMode === "overview" ? selectedSampleIndices : paginatedIndices;
+    const targetIndices = paginatedIndices;
     if (targetIndices && targetIndices.length > 0) {
       formData.append("samples", targetIndices.join(","));
     }
@@ -218,7 +254,8 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
   // THE DATA EFFECT (The "Engine")
   useEffect(() => {
     if (!vcfFile || !tbiFile) return;
-
+    //console.log(`[DEBUG] ViewMode: ${viewMode} | Endpoint: ${viewMode === "overview" ? "/api/vcf-overview-summary" : "/vcf-to-tsv-cursor"}`);
+    //console.log(`[DEBUG] Requesting Locus: ${chr}:${start}-${endPos}`);
     const controller = new AbortController();
 
     const currentSamplesStr = JSON.stringify(selectedSampleIndices);
@@ -256,10 +293,25 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
           return;
         }
 
-        const { text, nextCursor } = await fetchPageTSV(currentCursor, controller.signal);
+        const { text, overviewJson, nextCursor } = await fetchPageTSV(currentCursor, controller.signal);
         
         if (!isMounted) return;
 
+        // OVERVIEW TAB JSON HANDLING
+        if (overviewJson) {
+          setPages(prevPages => {
+            const newPages = [...prevPages];
+            if (!newPages[currentPageIndex]) newPages[currentPageIndex] = [];
+            
+            // Always place the summary at the current selected row index
+            newPages[currentPageIndex][selectedIdx] = overviewJson;
+            return newPages;
+          });
+          setLoading(false);
+          return;
+        }
+
+        // HANDLE TSV PARSING
         const cleanText = extractMetadataAndClean(text, setMethThreshold, setAvailableSamples, setRefGenome);
         const parsed = parseTSV(cleanText);
 
@@ -360,7 +412,15 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
     const currentRows = pages[currentPageIndex] || [];
     
     if (selectedIdx < currentRows.length - 1) {
+      const nextRow = currentRows[selectedIdx + 1];
       setSelectedIdx(prev => prev + 1);
+      
+      // Sync coordinates for Overview tab fetching
+      if (nextRow && nextRow.Chrom) {
+        setChr(nextRow.Chrom);
+        setStart(nextRow.Start);
+        setEndPos(nextRow.End);
+      }
       return;
     }
 
@@ -372,8 +432,6 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
     } else if (nextCursor === null && !loading) {
       setCurrentPageIndex(prev => prev + 1);
       setSelectedIdx(0);
-    } else {
-      console.log("End of data reached.");
     }
   };
 
