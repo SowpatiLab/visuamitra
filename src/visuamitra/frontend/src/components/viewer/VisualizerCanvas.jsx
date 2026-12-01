@@ -84,6 +84,19 @@ export default function VisualizerCanvas({
       </div>
     );
   }
+  const hasParsedDecomp = selectedSamples.some((sampleName) =>
+    Array.isArray(data.samples[sampleName]?.parsedDecomp)
+  );
+
+  if (!hasParsedDecomp) {
+    return (
+      <div style={containerStyle}>
+        <div style={{ padding: "40px", textAlign: "center", color: "#666" }}>
+          {loading ? "Fetching decomposition & methylation tracks..." : "No track data available for this locus."}
+        </div>
+      </div>
+    );
+  }
 
   const isDecomp = viewMode === "decomposition";
   const isCombined = viewMode === "combined";
@@ -329,7 +342,7 @@ export default function VisualizerCanvas({
                 Decomposition
               </text>
               <g transform={`translate(0, ${yDecompPlotStart})`}>
-                {sample.parsedDecomp.map((track, trackIdx) => {
+                {(sample.parsedDecomp || []).map((track, trackIdx) => {
                   const currentTrackY = trackIdx * (TRACK_HEIGHT + TRACK_GAP);
                   const calculatedLen = (track.lengths || []).reduce((a, b) => a + (Number(b) || 0), 0);
                   const displayLen = sample.trackLengths?.[trackIdx] || calculatedLen || 0;
@@ -351,7 +364,7 @@ export default function VisualizerCanvas({
                 Methylation
               </text>
               <g transform={`translate(0, ${yMethPlotStart})`}>
-                {sample.parsedDecomp.map((track, trackIdx) => {
+                {(sample.parsedDecomp || []).map((track, trackIdx) => {
                   const currentTrackY = trackIdx * (TRACK_HEIGHT + TRACK_GAP);
                   const rawTrackMeth = methTags[trackIdx];
                   
@@ -416,7 +429,7 @@ export default function VisualizerCanvas({
                 {/* SAMPLE BADGE */}
                 {isDecomp && renderSampleBadge(sample, xBadgeOffset, yBadgePos)}
 
-                {sample.parsedDecomp.map((track, trackIdx) => {
+                {(sample.parsedDecomp || []).map((track, trackIdx) => {
                   const currentTrackY = sampleLabelHeight + (trackIdx * (TRACK_HEIGHT + TRACK_GAP));
                   
                   if (isDecomp) {

@@ -268,7 +268,10 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
     const activeRow = pages[currentPageIndex]?.[selectedIdx];
     const isDataMissingForCurrentSamples = targetIndices.some(idx => {
       const name = availableSamples[idx];
-      return !activeRow?.samples?.[name];
+      const sampleObj = activeRow?.samples?.[name];
+      if (!sampleObj) return true;
+      if (viewMode !== "overview" && !Array.isArray(sampleObj.parsedDecomp)) return true;
+      return false;
     });
 
     const shouldFetch = isInitialLoad || isFilterReset || isSampleChange || isPageMissing || isDataMissingForCurrentSamples;
@@ -297,14 +300,27 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
         
         if (!isMounted) return;
 
-        // OVERVIEW TAB JSON HANDLING
+       // OVERVIEW TAB JSON HANDLING
         if (overviewJson) {
           setPages(prevPages => {
             const newPages = [...prevPages];
             if (!newPages[currentPageIndex]) newPages[currentPageIndex] = [];
-            
-            // Always place the summary at the current selected row index
-            newPages[currentPageIndex][selectedIdx] = overviewJson;
+
+            const existingRow = newPages[currentPageIndex][selectedIdx] || {};
+            const mergedSamples = { ...(existingRow.samples || {}) };
+
+            Object.entries(overviewJson.samples || {}).forEach(([sKey, sVal]) => {
+              mergedSamples[sKey] = {
+                ...(mergedSamples[sKey] || {}),
+                ...sVal
+              };
+            });
+
+            newPages[currentPageIndex][selectedIdx] = {
+              ...existingRow,
+              ...overviewJson,
+              samples: mergedSamples
+            };
             return newPages;
           });
           setLoading(false);
@@ -406,7 +422,7 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
       isMounted = false;
       controller.abort();
     };
-  }, [filterTrigger, selectedSampleIndices, vcfFile, tbiFile, currentPageIndex, chr, start, endPos, currentPage, viewMode, fetchPageTSV]);
+  }, [filterTrigger, selectedSampleIndices, vcfFile, tbiFile, currentPageIndex, selectedIdx, chr, start, endPos, currentPage, viewMode, fetchPageTSV]);
 
   const goNext = () => {
     const currentRows = pages[currentPageIndex] || [];
