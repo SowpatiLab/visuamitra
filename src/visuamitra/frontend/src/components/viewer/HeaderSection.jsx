@@ -26,12 +26,11 @@ const LogoPanel = () => (
 
 // Sub2: FilterToolbar 
 const FilterToolbar = ({ 
-  chr, setChr, start, setStart, endPos, setEndPos, onApply, loading, rows, setError
+  chr, setChr, start, setStart, endPos, setEndPos, onApply, loading, rows, availableChroms = [], setError
 }) => {
   const [open, setOpen] = useState(false);
   const dropdownRef = useRef(null);
 
-  // Close dropdown on outside click
   useEffect(() => {
     const handler = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) setOpen(false);
@@ -40,9 +39,9 @@ const FilterToolbar = ({
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
-  // Filter unique Chromosome names based on input
+  // Populate strictly from the VCF's indexed contigs + any loaded rows
   const suggestions = React.useMemo(() => {
-    const uniqueChroms = new Set();
+    const uniqueChroms = new Set(availableChroms);
     (rows || []).forEach(r => {
       if (r?.Chrom && r.Chrom !== "Chrom") {
         uniqueChroms.add(r.Chrom);
@@ -51,9 +50,9 @@ const FilterToolbar = ({
 
     return Array.from(uniqueChroms)
       .filter(c => c.toLowerCase().includes(chr.toLowerCase()))
-      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) 
-      .slice(0, 10);
-  }, [rows, chr]);
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+      .slice(0, 25);
+  }, [availableChroms, rows, chr]);
 
   const handleSelect = (chromName) => {
     setChr(chromName);
@@ -62,18 +61,22 @@ const FilterToolbar = ({
     setOpen(false);
     if (setError) setError(null);
   };
+
   return (
     <div style={filterToolbarStyle}>
       <span style={{ fontWeight: 600 }}>Genomic Region:</span>
       
-      {/* Searchable Chromosome Container */}
       <div ref={dropdownRef} style={{ position: "relative" }}>
         <input 
           placeholder="chr" 
           value={chr} 
-          onChange={(e) => { setChr(e.target.value); 
-                            setOpen(true); 
-                            if (setError) setError(null); }} 
+          onChange={(e) => {
+            setChr(e.target.value);
+            setStart("");
+            setEndPos("");
+            setOpen(true);
+            if (setError) setError(null);
+          }} 
           onFocus={() => setOpen(true)}
           style={inputStyle(100)} 
         />
@@ -116,7 +119,7 @@ const FilterToolbar = ({
 // Main Export
 export default function HeaderSection({ 
   chr, setChr, start, setStart, endPos, setEndPos, 
-  onApply, loading, error, rows, setError
+  onApply, loading, error, rows, availableChroms = [], setError
 }) {
   return (
     <div style={parentContainer}>
@@ -128,7 +131,8 @@ export default function HeaderSection({
           endPos={endPos} setEndPos={setEndPos} 
           onApply={onApply} 
           loading={loading}
-          rows={rows} 
+          rows={rows}
+          availableChroms={availableChroms}
           setError={setError}
         />
       </div>

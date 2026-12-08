@@ -16,6 +16,7 @@ export default function VCFUploadPanel({ onLoad }) {
   const [error, setError] = useState("");
 
   const [availableSamples, setAvailableSamples] = useState([]);
+  const [availableContigs, setAvailableContigs] = useState([]);
   const [selectedSamples, setSelectedSamples] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
 
@@ -63,6 +64,9 @@ export default function VCFUploadPanel({ onLoad }) {
           setAvailableSamples(meta.samples);
           setSelectedSamples([meta.samples[0]]);
         }
+        if (meta.contigs) {
+          setAvailableContigs(meta.contigs);
+        }
       }
     } catch (err) {
       setError("CLI Load Error: " + err.message);
@@ -105,13 +109,10 @@ export default function VCFUploadPanel({ onLoad }) {
     setAvailableSamples([]);
     setSelectedSamples([]);
 
-    if (fileCheck.errorMsg && !fileCheck.tbi) {
-      setError(fileCheck.errorMsg);
-    }
-
     if (fileCheck.vcf && fileCheck.tbi) {
       const formData = new FormData();
       formData.append("vcf", fileCheck.vcf);
+      formData.append("tbi", fileCheck.tbi);
 
       try {
         const res = await fetch("/api/get-vcf-metadata", { 
@@ -120,11 +121,14 @@ export default function VCFUploadPanel({ onLoad }) {
           headers: { "Cache-Control": "no-cache", "Pragma": "no-cache" }
         });
         if (!res.ok) throw new Error("Could not fetch VCF metadata");
-        
+
         const meta = await res.json();
         if (meta.samples) {
           setAvailableSamples(meta.samples);
-          setSelectedSamples([meta.samples[0]]); // Default to first
+          setSelectedSamples([meta.samples[0]]);
+        }
+        if (meta.contigs) {
+          setAvailableContigs(meta.contigs);
         }
       } catch (err) {
         console.error("Metadata pre-scan failed:", err);
@@ -203,6 +207,7 @@ export default function VCFUploadPanel({ onLoad }) {
           lastCursor: res.headers.get("X-Next-Cursor") || null,
           tsvText: text,
           allSamples: availableSamples,
+          contigs: availableContigs,
           selectedSamples: selectedSamples,
           initialIndices: indices.length > 0 ? indices : availableSamples.map((_, i) => i)
         },

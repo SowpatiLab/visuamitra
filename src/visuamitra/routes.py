@@ -124,13 +124,13 @@ async def vcf_overview_summary(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Overview extraction failed: {str(e)}")
 
-# VCF METADATA ENDPOINT (WITH PERSISTENT SESSION CACHING)
 @router.post("/get-vcf-metadata")
 async def get_vcf_metadata(
     vcf: Optional[UploadFile] = File(None),
+    tbi: Optional[UploadFile] = File(None),
     vcf_path: Optional[str] = Form(None)     
 ):
-    """Returns the list of samples and metadata description."""
+    """Returns the list of samples, contigs, and metadata description."""
     try:
         # CASE 1: Browser Upload Mode (Saves to persistent session path)
         if vcf and hasattr(vcf, "filename") and vcf.filename:
@@ -141,6 +141,12 @@ async def get_vcf_metadata(
             with open(actual_vcf, "wb") as f:
                 shutil.copyfileobj(vcf.file, f)
 
+            if tbi and hasattr(tbi, "filename") and tbi.filename:
+                actual_tbi = os.path.join(session_tmpdir, tbi.filename)
+                with open(actual_tbi, "wb") as f:
+                    shutil.copyfileobj(tbi.file, f)
+                _CLI_PATHS_CACHE["tbi"] = os.path.abspath(actual_tbi)
+
             _CLI_PATHS_CACHE["vcf"] = os.path.abspath(actual_vcf)
 
             res = extract_methcutoff(actual_vcf)
@@ -148,10 +154,18 @@ async def get_vcf_metadata(
             total_samples = res[1] if len(res) > 1 else []
             ref_genome = res[2] if len(res) > 2 else "hg38"
 
+            try:
+                with pysam.TabixFile(actual_vcf) as tbx:
+                    present_contigs = sorted(list(tbx.contigs), key=numerical_sort_key)
+            except Exception:
+                with pysam.VariantFile(actual_vcf) as vcf_hdr:
+                    present_contigs = sorted(list(vcf_hdr.header.contigs), key=numerical_sort_key)
+
             return {
                 "meth_cutoff": cutoff_info,
                 "samples": total_samples,
-                "ref_genome": ref_genome
+                "ref_genome": ref_genome,
+                "contigs": present_contigs
             }
 
         # CASE 2: Local File System / CLI Mode
@@ -180,10 +194,18 @@ async def get_vcf_metadata(
                 total_samples = res[1] if len(res) > 1 else []
                 ref_genome = res[2] if len(res) > 2 else "hg38"
 
+                try:
+                    with pysam.TabixFile(actual_path) as tbx:
+                        present_contigs = sorted(list(tbx.contigs), key=numerical_sort_key)
+                except Exception:
+                    with pysam.VariantFile(actual_path) as vcf_hdr:
+                        present_contigs = sorted(list(vcf_hdr.header.contigs), key=numerical_sort_key)
+
                 return {
                     "meth_cutoff": cutoff_info,
                     "samples": total_samples,
-                    "ref_genome": ref_genome
+                    "ref_genome": ref_genome,
+                    "contigs": present_contigs
                 }
         
         raise HTTPException(status_code=400, detail="No VCF source provided")
@@ -366,10 +388,10 @@ async def vcf_to_tsv_cursor(
     seen_header = False
     count = 0
     header_line = "Chrom\tStart\tEnd\tID\tMotif\tMotif_size\tSampleID\tSampleIdx\tGT\tSequences\tRead_support\tDecomp_seq\tDecomp_info\tUnique_motifs\tMean_meth\tMeth_tag\tLPM\tPathogenicity\tInheritance\tAllelePathogenicity\n"
-    collected = []
+    collected = [header_line]
     # Only append header line on initial page load (when no cursor exists)
-    if not last_cursor:
-        collected.append(header_line)
+    #if not last_cursor:
+     #  collected.append(header_line)
 
     # Construct custom_cutoffs dictionary if any limit is provided
     custom_cutoffs = {}

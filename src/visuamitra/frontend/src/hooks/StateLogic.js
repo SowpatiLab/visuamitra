@@ -49,6 +49,7 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [availableSamples, setAvailableSamples] = useState(initialState?.allSamples || []);
+  const [availableChroms, setAvailableChroms] = useState(initialState?.contigs || []);
   const [isMetadataExpanded, setIsMetadataExpanded] = useState(false);
   const lastSamplesRef = useRef(JSON.stringify(initialState?.initialIndices || [0]));
   const lastPageRef = useRef(1);
@@ -177,16 +178,18 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
   // STABLE DEPENDENCY STRINGS FOR USECALLBACK
   const paginatedStr = useMemo(() => JSON.stringify(paginatedIndices), [paginatedIndices]);
   const selectedSamplesStr = useMemo(() => JSON.stringify(selectedSampleIndices), [selectedSampleIndices]);
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
 
   const fetchPageTSV = useCallback(async (cursor, signal) => {
     // EXTRACT TARGET LOCUS COORDINATES FROM ACTIVE ROW OR SEARCH INPUTS
     const activeRow = pages[currentPageIndex]?.[selectedIdx];
     const targetChr = activeRow?.Chrom || chr;
-    const targetStart = activeRow?.Start || start;
-    const targetEnd = activeRow?.End || endPos;
+    const targetStart = activeRow?.Start ?? start;
+    const targetEnd = activeRow?.End ?? endPos;
 
     // OVERVIEW ENDPOINT ROUTING
-    if (viewMode === "overview" && targetChr && targetStart && targetEnd) {
+    if (viewMode === "overview" && activeRow && targetChr && targetStart !== "" && targetEnd !== "") {
       const formData = new FormData();
       
       // Attach browser files so backend can seed cache on initial load if needed
@@ -249,7 +252,9 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
     const text = await res.text();
     const nextCursor = res.headers.get("X-Next-Cursor");
     return { text, nextCursor };
-  }, [vcfFile, tbiFile, chr, start, endPos, pageSize, viewMode, customCutoffs, paginatedStr, selectedSamplesStr]);
+  }, [vcfFile, tbiFile, chr, start, endPos, pageSize, viewMode, customCutoffs, paginatedStr, selectedSamplesStr,
+    pages, currentPageIndex, selectedIdx
+  ]);
 
   // THE DATA EFFECT (The "Engine")
   useEffect(() => {
@@ -266,6 +271,7 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
 
     const targetIndices = viewMode === "overview" ? selectedSampleIndices : paginatedIndices;
     const activeRow = pages[currentPageIndex]?.[selectedIdx];
+    const isOverviewMissing = viewMode === "overview" && activeRow && !activeRow.overviewLoaded;
     const isDataMissingForCurrentSamples = targetIndices.some(idx => {
       const name = availableSamples[idx];
       const sampleObj = activeRow?.samples?.[name];
@@ -274,17 +280,23 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
       return false;
     });
 
-    const shouldFetch = isInitialLoad || isFilterReset || isSampleChange || isPageMissing || isDataMissingForCurrentSamples;
-
+    const shouldFetch =
+      isInitialLoad ||
+      isFilterReset ||
+      isSampleChange ||
+      isPageMissing ||
+      isOverviewMissing ||
+      isDataMissingForCurrentSamples;
     lastSamplesRef.current = currentSamplesStr;
     lastPageRef.current = currentPage;
 
     if (!shouldFetch) return;
 
     let isMounted = true;
-    if (filterTrigger > 0 && currentPageIndex === 0) {
+    if (filterTrigger > 0) {
       setPages([]);
       setCursorHistory([null]);
+      setFilterTrigger(0);
     }
 
     (async () => {
@@ -319,7 +331,8 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
             newPages[currentPageIndex][selectedIdx] = {
               ...existingRow,
               ...overviewJson,
-              samples: mergedSamples
+              samples: mergedSamples,
+              overviewLoaded: true
             };
             return newPages;
           });
@@ -422,30 +435,19 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
       isMounted = false;
       controller.abort();
     };
-  }, [filterTrigger, selectedSampleIndices, vcfFile, tbiFile, currentPageIndex, selectedIdx, chr, start, endPos, currentPage, viewMode, fetchPageTSV]);
+  }, [filterTrigger, selectedSampleIndices, vcfFile, tbiFile, currentPageIndex, selectedIdx, chr, start, endPos, currentPage, viewMode]);
 
   const goNext = () => {
     const currentRows = pages[currentPageIndex] || [];
-    
+
     if (selectedIdx < currentRows.length - 1) {
-      const nextRow = currentRows[selectedIdx + 1];
       setSelectedIdx(prev => prev + 1);
-      
-      // Sync coordinates for Overview tab fetching
-      if (nextRow && nextRow.Chrom) {
-        setChr(nextRow.Chrom);
-        setStart(nextRow.Start);
-        setEndPos(nextRow.End);
-      }
       return;
     }
 
     const nextCursor = cursorHistory[currentPageIndex + 1];
-    
-    if (nextCursor !== undefined && nextCursor !== null) {
-      setCurrentPageIndex(prev => prev + 1);
-      setSelectedIdx(0);
-    } else if (nextCursor === null && !loading) {
+
+    if (nextCursor) {
       setCurrentPageIndex(prev => prev + 1);
       setSelectedIdx(0);
     }
@@ -464,7 +466,7 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
 
   return {
     loading, error, pages, currentPageIndex, selectedIdx, setCurrentPageIndex,
-    chr, setChr, start, setStart, endPos, setEndPos,
+    chr, setChr, start, setStart, endPos, setEndPos, availableChroms,
     setSelectedIdx, 
     applyRegionFilter: () => {
       setError(null);

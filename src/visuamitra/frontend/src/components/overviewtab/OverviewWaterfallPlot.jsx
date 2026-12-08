@@ -24,24 +24,61 @@ export default function OverviewWaterfallPlot({
 
   const totalSlots = Math.max(bars.length, 1);
   const slotWidth = plotWidth / totalSlots;
-  const barGap = totalSlots > 80 ? 0.5 : totalSlots > 40 ? 1.5 : 3;
-  const barWidth = Math.max(slotWidth - barGap, 1.5);
+  const barGap = totalSlots > 80 ? 0 : totalSlots > 40 ? 1.5 : 3;
+  const barWidth = totalSlots > 80 ? slotWidth : Math.max(slotWidth - barGap, 1.5);
 
   const getY = (val) => padding.top + plotHeight - ((val / maxAxisLen) * plotHeight);
 
   const validCount = bars.filter((b) => !b.isMissing).length;
   const missingCount = bars.length - validCount;
 
-  // X-axis rank ticks (1, 25%, 50%, 75%, N)
-  const xTickIndices = Array.from(
-    new Set([
-      0,
-      Math.floor((totalSlots - 1) * 0.25),
-      Math.floor((totalSlots - 1) * 0.5),
-      Math.floor((totalSlots - 1) * 0.75),
-      totalSlots - 1
-    ])
-  ).filter((idx) => idx >= 0 && idx < totalSlots);
+  // Compute Mean + 3 Standard Deviations cutoff across valid alleles
+  const sdStats = React.useMemo(() => {
+    const lengths = bars
+      .filter((b) => !b.isMissing && typeof b.rawAlleleLength === "number")
+      .map((b) => b.rawAlleleLength);
+
+    const n = lengths.length;
+    if (n === 0) return { mean: 0, sd: 0, cutoff: Infinity, outlierCount: 0 };
+
+    const mean = lengths.reduce((sum, v) => sum + v, 0) / n;
+    const variance = lengths.reduce((sum, v) => sum + Math.pow(v - mean, 2), 0) / n;
+    const sd = Math.sqrt(variance);
+    const cutoff = mean + 3 * sd;
+    const outlierCount = lengths.filter((v) => v > cutoff).length;
+
+    return { mean, sd, cutoff, outlierCount };
+  }, [bars]);
+
+  const xTickIndices = React.useMemo(() => {
+    const endRank = validCount > 0 ? validCount : totalSlots;
+    if (endRank <= 0) return [];
+    if (endRank === 1) return [0];
+
+    let step = 10;
+    if (endRank < 5) step = 1;
+    else if (endRank <= 35) step = 5;
+    else if (endRank <= 120) step = 10;
+    else if (endRank <= 250) step = 20;
+    else if (endRank <= 600) step = 50;
+    else step = 100;
+
+    const ranks = [1];
+    const startRank = step === 1 ? 2 : step;
+    const minGapToEnd = step === 1 ? 1 : Math.max(2, Math.ceil(step * 0.35));
+
+    for (let r = startRank; r < endRank; r += step) {
+      if (endRank - r >= minGapToEnd) {
+        ranks.push(r);
+      }
+    }
+
+    if (ranks[ranks.length - 1] !== endRank) {
+      ranks.push(endRank);
+    }
+
+    return Array.from(new Set(ranks)).map((r) => r - 1);
+  }, [validCount, totalSlots]);
 
   return (
     <div
@@ -67,17 +104,19 @@ export default function OverviewWaterfallPlot({
       >
         <div>
           <h4 style={{ margin: 0, fontSize: "1em", fontWeight: "bold", color: "#333" }}>
-            Allele Length Waterfall Distribution (Descending)
+            Allele Lengths of samples
           </h4>
           <div style={{ fontSize: metaFontSizeEm, color: "#666", marginTop: "0.125em" }}>
-            Plotting <strong>{validCount}</strong> present alleles across <strong>{bars.length}</strong> total slots
-            {missingCount > 0 && (
-              <span> ({missingCount} single-allele empty {missingCount === 1 ? "slot" : "slots"} preserved)</span>
+            Plotting <strong>{validCount}</strong> alleles across <strong>{bars.length}</strong> total slots
+            {sdStats.outlierCount > 0 && (
+              <span>
+                {" "}• <strong>{sdStats.outlierCount}</strong> {sdStats.outlierCount === 1 ? "outlier" : "outliers"} (&gt; +3 SD: {sdStats.cutoff.toFixed(1)} bp)
+              </span>
             )}
           </div>
         </div>
 
-        {/* LEGIBLE ALLELE LEGEND (Matches OverviewLegend.jsx styling) */}
+        {/* LEGIBLE ALLELE LEGEND */}
         <div
           style={{
             display: "flex",
@@ -90,9 +129,6 @@ export default function OverviewWaterfallPlot({
             border: "1px solid #e2e8f0"
           }}
         >
-          <span style={{ fontWeight: "700", fontSize: legendFontSizeEm, color: "#475569" }}>
-            Allele Legend:
-          </span>
           {Object.entries(ALLELE_COLORS).map(([label, color]) => (
             <div
               key={label}
@@ -128,18 +164,11 @@ export default function OverviewWaterfallPlot({
                 fontWeight: "600"
               }}
             >
-              <span
-                style={{
-                  width: "0.75em",
-                  height: "0.75em",
-                  borderRadius: "0.15em",
-                  border: "1px dashed #94a3b8",
-                  backgroundColor: "transparent",
-                  display: "inline-block",
-                  boxSizing: "border-box"
-                }}
-              />
-              <span>Absent Allele (Empty Slot)</span>
+                {sdStats.outlierCount > 0 && (
+              <span>
+                {" "}• <strong>{sdStats.outlierCount}</strong> {sdStats.outlierCount === 1 ? "outlier" : "outliers"} (&gt; +3 SD: {sdStats.cutoff.toFixed(1)} bp)
+              </span>
+            )}
             </div>
           )}
         </div>
@@ -202,6 +231,29 @@ export default function OverviewWaterfallPlot({
             </g>
           );
         })}
+
+        {/* +3 SD OUTLIER THRESHOLD LINE */}
+        {Number.isFinite(sdStats.cutoff) && sdStats.cutoff > 0 && sdStats.cutoff <= maxAxisLen && (
+          <g>
+            <line
+              x1={padding.left}
+              y1={getY(sdStats.cutoff)}
+              x2={chartWidth - padding.right}
+              y2={getY(sdStats.cutoff)}
+              stroke="#111827"
+              strokeWidth="1.25"
+              strokeDasharray="5,4"
+            />
+            <text
+              x={chartWidth - padding.right - 4}
+              y={getY(sdStats.cutoff) - 5}
+              textAnchor="end"
+              style={{ fontSize: tickFontSizeEm, fill: "#111827", fontWeight: "600" }}
+            >
+              +3 SD ({sdStats.cutoff.toFixed(1)} bp)
+            </text>
+          </g>
+        )}
 
         {/* AXIS BORDER LINES */}
         <line
@@ -276,6 +328,7 @@ export default function OverviewWaterfallPlot({
 
           const yTop = getY(bar.rawAlleleLength);
           const barHeight = Math.max(padding.top + plotHeight - yTop, 1.5);
+          const isOutlier = sdStats.outlierCount > 0 && bar.rawAlleleLength > sdStats.cutoff;
 
           return (
             <rect
@@ -285,13 +338,14 @@ export default function OverviewWaterfallPlot({
               width={barWidth}
               height={barHeight}
               rx={barWidth > 6 ? 1.5 : 0}
+              shapeRendering={totalSlots > 80 ? "crispEdges" : "auto"}
               fill={color}
-              fillOpacity={isHovered ? 1.0 : 0.88}
+              fillOpacity={sdStats.outlierCount > 0 ? (isOutlier ? 1 : 0.42) : 1}
               stroke={isHovered ? "#0f172a" : "none"}
               strokeWidth={isHovered ? 1.5 : 0}
               onMouseEnter={(e) => handlePointHover(e, bar)}
               onMouseLeave={handlePointLeave}
-              style={{ cursor: "pointer", transition: "fill-opacity 0.1s ease" }}
+              style={{ cursor: "pointer" }}
             />
           );
         })}

@@ -156,11 +156,14 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
       const samplePrefix = fullSampleName ? fullSampleName.split("-")[0].trim() : "";
       const displayName = samplePrefix || `Sample ${idx}`;
 
+      const availableIdx = fullSampleName ? availableSamples.indexOf(fullSampleName) : -1;
+
       const sample =
         row.samples[fullSampleName] ||
         row.samples[samplePrefix] ||
         row.samples[sampleIdent] ||
         row.samples[String(sampleIdent)] ||
+        (availableIdx !== -1 ? row.samples[availableIdx] || row.samples[String(availableIdx)] : null) ||
         Object.values(row.samples).find(
           (s) =>
             s &&

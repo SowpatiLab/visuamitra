@@ -71,7 +71,7 @@ export default function Viewer() {
 
   const {
     loading, error, setError, pages, currentPageIndex, selectedIdx,
-    chr, setChr, start, setStart, endPos, setEndPos,
+    chr, setChr, start, setStart, endPos, setEndPos, availableChroms = [],
     setSelectedIdx, applyRegionFilter, goNext, goPrev, methThreshold, customCutoffs, updateCutoffs, resetCutoffs, defaultCutoffs,
     availableSamples = [],
     selectedSampleIndices = [],
@@ -265,6 +265,7 @@ export default function Viewer() {
       <HeaderSection 
         chr={chr} setChr={setChr} start={start} setStart={setStart} endPos={endPos} setEndPos={setEndPos}
         onApply={applyRegionFilter} loading={loading} error={error} setError={setError} rows={allLoadedRows}
+        availableChroms={availableChroms}
       />
 
       <div style={{ zIndex: 10, width: "100%", display: "flex", justifyContent: "center", marginTop: "-0.625em" }}>

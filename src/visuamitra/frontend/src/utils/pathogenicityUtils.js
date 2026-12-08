@@ -3,8 +3,9 @@ import { getCanonicalMotif } from "./colorUtils";
 export function evaluateAlleleState(alleleMotif, copyCount, defaultCutoffs = {}, customRules = {}) {
   if (!alleleMotif || alleleMotif === "NA") return 0; // Benign
 
+  const refMotif = String(defaultCutoffs.Motif || "").trim().toUpperCase();
   const normMotif = String(alleleMotif).trim().toUpperCase();
-  const canonicalAlleleMotif = getCanonicalMotif(normMotif);
+  const canonicalAlleleMotif = getCanonicalMotif(normMotif, refMotif);
 
   // 1. FRONTEND BYPASS FOR CUSTOM MOTIF RULES:
   // Check if a rule exists for this specific motif or its canonical form
@@ -44,7 +45,7 @@ export function evaluateAlleleState(alleleMotif, copyCount, defaultCutoffs = {},
     .map(m => String(m).trim().toUpperCase());
 
   const isPathoMatch = defaultPathoMotifs.some(m => 
-    m === normMotif || getCanonicalMotif(m) === canonicalAlleleMotif
+    m === normMotif || getCanonicalMotif(m, refMotif) === canonicalAlleleMotif
   );
 
   if (isPathoMatch) {
@@ -66,10 +67,16 @@ export function evaluateAlleleState(alleleMotif, copyCount, defaultCutoffs = {},
 export function reevaluateLocusSamples(locusRow, customCutoffs = {}, customMotifRules = {}, defaultCutoffs = {}) {
   if (!locusRow || !locusRow.samples) return locusRow;
 
+  const cleanCustomCutoffs = Object.fromEntries(
+    Object.entries(customCutoffs || {}).filter(
+      ([, v]) => v !== null && v !== undefined && v !== ""
+    )
+  );
+
   const mergedDefaults = {
     ...locusRow,
     ...defaultCutoffs,
-    ...customCutoffs
+    ...cleanCustomCutoffs
   };
 
   const healthStateNames = { 0: "Benign", 1: "Intermediate", 2: "Pathogenic", 3: "Unknown" };

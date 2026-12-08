@@ -1035,6 +1035,13 @@
     "pathMin": 201,
     "gene": "FXS_FMR1"
   },
+  "FMR1": {
+    "benignMax": 44,
+    "interMin": 45,
+    "interMax": 200,
+    "pathMin": 201,
+    "gene": "FXS_FMR1"
+  },
   "chrX:148500604-148500753": {
     "benignMax": 39,
     "interMin": 40,

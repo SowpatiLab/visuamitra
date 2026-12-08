@@ -110,9 +110,9 @@ export default function VisualizerCanvas({
   const TEXT_VERTICAL_OFFSET = (TRACK_HEIGHT / 2) + (baseFontSize * 0.35); 
   const SAMPLE_PADDING_BORDER = Math.max(45, baseFontSize * 3.0);
   
-  const HEADER_TOP = Math.max(80, baseFontSize * 4.5); 
+  const HEADER_TOP = Math.max(80, baseFontSize * 4.2); 
   const REF_HEIGHT = (isDecomp || isCombined) ? TRACK_HEIGHT + (baseFontSize * 2.0) : 0; 
-  const AXIS_HEIGHT = Math.max(75, baseFontSize * 4.0);
+  const AXIS_HEIGHT = Math.max(75, baseFontSize * 4);
 
   let totalSamplesHeight = 0;
   if (isCombined) {
@@ -242,7 +242,7 @@ export default function VisualizerCanvas({
           <line x1={hoverX} y1={0} x2={hoverX} y2={TOTAL_HEIGHT - AXIS_HEIGHT} stroke="#444" strokeWidth="1.5" strokeDasharray="4,2" opacity="0.4" pointerEvents="none" />
         )}
 
-        {/* SVG INLINE ALLELE LEGEND (DYNAMIC SPACING) */}
+        {/* SVG INLINE ALLELE LEGEND (RIGHT-ALIGNED ON SAME LINE AS SAMPLE NAME) */}
         {tagViewMode === "allele" && (() => {
           const legendFontSize = Math.max(10, baseFontSize - 2);
           const legendCharWidth = isWideFont ? legendFontSize * 0.78 : legendFontSize * 0.6;
@@ -255,11 +255,24 @@ export default function VisualizerCanvas({
           ];
 
           const titleText = "Allele:";
-          let currentX = (titleText.length * legendCharWidth) + 16;
           const itemPadding = 20;
+          const totalLegendWidth =
+            (titleText.length * legendCharWidth) +
+            16 +
+            items.reduce(
+              (acc, item) => acc + (circleRadius * 2) + 6 + (item.label.length * legendCharWidth) + itemPadding,
+              -itemPadding
+            );
+
+          const legendStartX = Math.max(
+            leftMarginOffset + 220,
+            totalSvgWidth - (margins?.right || 30) - totalLegendWidth
+          );
+
+          let currentX = (titleText.length * legendCharWidth) + 16;
 
           return (
-            <g transform={`translate(${leftMarginOffset}, 25)`} style={{ fontFamily: currentFont, fontSize: `${legendFontSize}px` }}>
+            <g transform={`translate(${legendStartX}, 15)`} style={{ fontFamily: currentFont, fontSize: `${legendFontSize}px` }}>
               <text x="0" y="10" fontWeight="bold" fill="#374151">
                 {titleText}
               </text>
@@ -395,8 +408,8 @@ export default function VisualizerCanvas({
                   );
                 })}
               </g>
-              <line x1={0} y1={TOTAL_HEIGHT - AXIS_HEIGHT - 5} x2={totalSvgWidth} y2={TOTAL_HEIGHT - AXIS_HEIGHT - 5} stroke="#eee" />
-            </g>
+              {/*<line x1={0} y1={TOTAL_HEIGHT - AXIS_HEIGHT - 5} x2={totalSvgWidth} y2={TOTAL_HEIGHT - AXIS_HEIGHT - 5} stroke="#eee" />
+            */}</g>
           );
         })() : (
           selectedSamples.map((sampleName) => {
