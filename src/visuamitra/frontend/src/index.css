@@ -18,3 +18,20 @@ html, body, #root {
   margin: 0;
   padding: 0;
 }
+
+/* Uniform subtle enlarge on hover for all green (#328547) buttons */
+button[style*="328547"],
+button[style*="rgb(50, 133, 71)"] {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease !important;
+}
+
+button[style*="328547"]:hover:not(:disabled),
+button[style*="rgb(50, 133, 71)"]:hover:not(:disabled) {
+  transform: scale(1.10);
+  box-shadow: 0 4px 10px rgba(50, 133, 71, 0.25);
+}
+
+button[style*="328547"]:active:not(:disabled),
+button[style*="rgb(50, 133, 71)"]:active:not(:disabled) {
+  transform: scale(0.99);
+}

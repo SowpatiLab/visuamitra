@@ -268,7 +268,22 @@ export default function Viewer() {
         availableChroms={availableChroms}
       />
 
-      <div style={{ zIndex: 10, width: "100%", display: "flex", justifyContent: "center", marginTop: "-0.625em" }}>
+      <div
+        style={{
+          position: "sticky",
+          top: 0,
+          zIndex: 50,
+          width: "100%",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          padding: "0.5em 0",
+          marginTop: "-0.625em",
+          background: settings.theme === "dark" ? "#111" : "#fafafa",
+          borderBottom: "1px solid rgba(0, 0, 0, 0.08)",
+          boxShadow: "0 2px 6px rgba(0, 0, 0, 0.04)"
+        }}
+      >
         <NavigationControls 
           onPrev={goPrev} onNext={goNext} rows={allLoadedRows} selectedIdx={globalSelectedIdx} baseFontSize={currentFontSize}
           onSelect={(globalIdx) => {
@@ -287,6 +302,68 @@ export default function Viewer() {
           }} 
           onOpenSettings={() => setShowSettings(true)}
         />
+
+        {viewMode !== "overview" && totalPages > 1 && (
+          <div
+            style={{
+              width: "100%",
+              marginTop: "0.5em",
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "center",
+              gap: "0.75em",
+              fontSize: "0.9em",
+              color: settings.theme === "dark" ? "#e2e8f0" : "#475569",
+              boxSizing: "border-box"
+            }}
+          >
+            {/* Clear Context Label with Vertical Divider */}
+            <span
+              style={{
+                fontSize: "0.85em",
+                fontWeight: "700",
+                letterSpacing: "0.05em",
+                textTransform: "uppercase",
+                color: settings.theme === "dark" ? "#94a3b8" : "#64748b",
+                paddingRight: "0.65em",
+                borderRight: `1px solid ${settings.theme === "dark" ? "#334155" : "#cbd5e1"}`
+              }}
+            >
+              Samples
+            </span>
+
+            <button
+              disabled={currentPage === 1}
+              onClick={() => setCurrentPage(p => p - 1)}
+              style={{
+                ...paginationButtonStyle,
+                opacity: currentPage === 1 ? 0.45 : 1,
+                cursor: currentPage === 1 ? "not-allowed" : "pointer"
+              }}
+            >
+              ← Prev 10
+            </button>
+
+            <span style={{ fontWeight: "600", color: settings.theme === "dark" ? "#f1f5f9" : "#1e293b" }}>
+              Page {currentPage} of {totalPages}{" "}
+              <span style={{ color: settings.theme === "dark" ? "#94a3b8" : "#64748b", fontWeight: "400" }}>
+                ({selectedSampleIndices.length} total)
+              </span>
+            </span>
+
+            <button
+              disabled={currentPage === totalPages}
+              onClick={() => setCurrentPage(p => p + 1)}
+              style={{
+                ...paginationButtonStyle,
+                opacity: currentPage === totalPages ? 0.45 : 1,
+                cursor: currentPage === totalPages ? "not-allowed" : "pointer"
+              }}
+            >
+              Next 10 →
+            </button>
+          </div>
+        )}
       </div>
 
       <div style={{ marginTop: "-1.875em", marginBottom: "4.125em", position: "relative" }}>
@@ -299,37 +376,6 @@ export default function Viewer() {
         <div ref={metadataRef} style={{ width: `68em`, display: "flex", flexDirection: "column", alignItems: "center", marginRight: "16em",marginBottom: "1.25em", boxSizing: "border-box" }}>
           <MetadataDisplay titleRef={titleRef} row={row} selectedIndices={paginatedIndices} availableSamples={availableSamples} isExpanded={isMetadataExpanded} onToggle={toggleMetadataExpansion} forceExpand={isExporting} baseFontSize={currentFontSize} />
         </div>
-      </div>
-
-      <div style={{ 
-        width: `${BASE_WIDTH - 90}px`, 
-        margin: "0 auto 0.9375em auto", 
-        display: "flex", 
-        justifyContent: "flex-end", 
-        alignItems: "center",
-        boxSizing: "border-box"
-      }}>
-        {viewMode !== "overview" && totalPages > 1 && (
-          <div style={{ display: "flex", alignItems: "center", gap: "0.75em", fontSize: "inherit", color: "#555" }}>
-            <button 
-              disabled={currentPage === 1} 
-              onClick={() => setCurrentPage(p => p - 1)}
-              style={paginationButtonStyle}
-            >
-              Prev 10
-            </button>
-            <span style={{ fontWeight: "500" }}>
-              Page {currentPage} of {totalPages} <span style={{ color: "#777", fontWeight: "normal" }}>({selectedSampleIndices.length} samples)</span>
-            </span>
-            <button 
-              disabled={currentPage === totalPages} 
-              onClick={() => setCurrentPage(p => p + 1)}
-              style={paginationButtonStyle}
-            >
-              Next 10
-            </button>
-          </div>
-        )}
       </div>
       
       <div style={{ width: "100%", display: "flex", justifyContent: "center" }}>
@@ -357,7 +403,7 @@ export default function Viewer() {
               <button onClick={() => setViewMode("overview")} style={{ ...(viewMode === "overview" ? activeTabStyle : inactiveTabStyle), fontSize: "inherit" }}>
                 Overview 
               </button>
-              {/* TOGGLE BUTTON FOR SAMPLE VS ALLELE TAGS */}
+              {/* TOGGLE BUTTON FOR SAMPLE VS ALLELE TAGS 
               {viewMode !== "overview" && (
                 <button
                   onClick={() => setTagViewMode(prev => prev === "sample" ? "allele" : "sample")}
@@ -365,7 +411,7 @@ export default function Viewer() {
                 >
                   Tags: {tagViewMode === "sample" ? "Sample-Level" : "Allele-Level"}
                 </button>
-              )}
+              )}*/}
             </div>
 
             <div style={{ paddingBottom: "0.25em" }}> 
@@ -383,7 +429,69 @@ export default function Viewer() {
 
       <div style={{ display: "flex", width: "100%", overflowX: "auto", maxWidth: "87.5em", margin: "0 auto", justifyContent: "center", gap: "1.5em", marginTop: "1.25em", overflow: "visible" }}>
         
-        <div ref={visualizerRef} style={{ width: `${BASE_WIDTH}px`, border: "0.0625em solid #eee", borderRadius: "0.625em", background: "#fff", flexShrink: 0 }}>
+        <div ref={visualizerRef} style={{ position: "relative", width: `${BASE_WIDTH}px`, border: "0.0625em solid #eee", borderRadius: "0.625em", background: "#fff", flexShrink: 0 }}>
+          {viewMode !== "overview" && (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "0.5em 1.25em",
+                padding: `0.75em ${RIGHT_MARGIN}px ${effectiveViewMode === "combined" ? "1.1em" : "0"} 14px`,
+                background: "#fff",
+                fontSize: `${currentFontSize}px`
+              }}
+            >
+              {/* Left: Tags Toggle Button */}
+              <button
+                onClick={() => setTagViewMode(prev => prev === "sample" ? "allele" : "sample")}
+                style={{
+                  padding: "0.3em 0.75em",
+                  fontSize: "0.9em",
+                  fontWeight: "600",
+                  borderRadius: "0.375em",
+                  border: "1px solid #cbd5e1",
+                  background: "#f8fafc",
+                  color: "#334155",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap"
+                }}
+              >
+                Tags: {tagViewMode === "sample" ? "Sample-Level" : "Allele-Level"}
+              </button>
+
+              {/* Right: Auto-wrapping Pathogenicity Legend */}
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  gap: "0.4em 1.1em",
+                  fontSize: "0.9em",
+                  color: "#475569",
+                  marginLeft: "auto"
+                }}
+              >
+                <span style={{ fontWeight: "700", color: "#1e293b", whiteSpace: "nowrap" }}>
+                  {tagViewMode === "sample" ? "Sample:" : "Allele:"}
+                </span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35em", whiteSpace: "nowrap" }}>
+                  <span style={{ width: "0.6em", height: "0.6em", borderRadius: "50%", background: "#22c55e", display: "inline-block" }} />
+                  Benign
+                </span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35em", whiteSpace: "nowrap" }}>
+                  <span style={{ width: "0.6em", height: "0.6em", borderRadius: "50%", background: "#eab308", display: "inline-block" }} />
+                  Intermediate
+                </span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35em", whiteSpace: "nowrap" }}>
+                  <span style={{ width: "0.6em", height: "0.6em", borderRadius: "50%", background: "#ef4444", display: "inline-block" }} />
+                  Pathogenic
+                </span>
+              </div>
+            </div>
+          )}
+
           <VisualizerCanvas 
             key={`${row?.Chrom}-${row?.Start}-${JSON.stringify(customMotifCutoffs)}-${JSON.stringify(customCutoffs)}`}
             data={row}
@@ -416,9 +524,9 @@ export default function Viewer() {
             style={{
               width: "100%",
               padding: "0.5em 0.8em",
-              background: "#2e7d32",
+              background: "#328547",
               color: "#ffffff",
-              border: "0.0625em solid #2e7d32",
+              border: "0.0625em solid #328547",
               borderRadius: "0.375em",
               cursor: "pointer",
               fontWeight: "700",
@@ -476,6 +584,7 @@ export default function Viewer() {
         onClose={() => setIsCutoffModalOpen(false)}
         cutoffs={customCutoffs}
         defaultCutoffs={defaultCutoffs}
+        geneName={row?.Gene || row?.LocusID || row?.ID || ""}
         motif={row?.Motif}
         pathogenicMotifsList={defaultCutoffs?.pathogenicMotifs || [row?.Motif].filter(Boolean)}
         allAvailableMotifs={allAvailableMotifs} // <-- POPULATES THE DROPDOWN
@@ -544,13 +653,14 @@ const paginationStyle = {
 };
 
 const paginationButtonStyle = {
-  padding: "0.3125em 0.75em",
-  background: "#fff",
-  border: "0.0625em solid #ccc",
-  borderRadius: "0.25em",
+  padding: "0.4em 0.85em",
+  background: "#328547",
+  color: "#ffffff",
+  border: "0.0625em solid #328547",
+  borderRadius: "0.375em",
   cursor: "pointer",
   fontSize: "inherit",
-  fontWeight: "500",
+  fontWeight: "600",
   transition: "all 0.15s ease-in-out",
   boxShadow: "0 0.0625em 0.125em rgba(0,0,0,0.05)"
 };

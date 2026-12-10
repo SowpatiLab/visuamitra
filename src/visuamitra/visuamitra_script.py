@@ -1074,6 +1074,9 @@ def pathogenicity_check(coordinates, subject_status, custom_cutoffs=None):
         inter_max  = custom_cutoffs.get("inter_max", inter_max)
         path_min   = custom_cutoffs.get("path_min", path_min)
 
+    # Contraction locus when benign cutoff > pathogenic cutoff (e.g., HMNR7_VWA1: benign_max=2, path_min=1)
+    is_contraction = (benign_max != -1 and path_min != -1 and benign_max > path_min)
+
     # 1. EVALUATE INDIVIDUAL ALLELE STATES
     Allele_states = []
 
@@ -1105,14 +1108,24 @@ def pathogenicity_check(coordinates, subject_status, custom_cutoffs=None):
         if is_explicitly_benign:
             allele_state = 0  # Benign
         elif is_pathogenic_motif_match:
-            if path_min != -1 and subject_copy >= path_min:
-                allele_state = 2  # Pathogenic
-            elif inter_min != -1 and inter_max != -1 and (inter_min <= subject_copy <= inter_max):
-                allele_state = 1  # Intermediate
-            elif benign_max != -1 and subject_copy <= benign_max:
-                allele_state = 0  # Benign
+            if is_contraction:
+                if path_min != -1 and subject_copy <= path_min:
+                    allele_state = 2  # Pathogenic (contracted)
+                elif inter_min != -1 and inter_max != -1 and (min(inter_min, inter_max) <= subject_copy <= max(inter_min, inter_max)):
+                    allele_state = 1  # Intermediate
+                elif benign_max != -1 and subject_copy >= benign_max:
+                    allele_state = 0  # Benign (non-contracted)
+                else:
+                    allele_state = 0
             else:
-                allele_state = 0  # Default benign length fallback
+                if path_min != -1 and subject_copy >= path_min:
+                    allele_state = 2  # Pathogenic (expanded)
+                elif inter_min != -1 and inter_max != -1 and (inter_min <= subject_copy <= inter_max):
+                    allele_state = 1  # Intermediate
+                elif benign_max != -1 and subject_copy <= benign_max:
+                    allele_state = 0  # Benign
+                else:
+                    allele_state = 0  # Default benign length fallback
         elif not is_registered_motif:
             # Motif not found in single_motif, benign_motif, or pathogenic_motif
             allele_state = 3  # Unknown

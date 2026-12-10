@@ -1,5 +1,36 @@
 import { getCanonicalMotif } from "./colorUtils";
 
+function hasVal(v) {
+  return v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
+}
+
+function classifyCopyCount(copyCount, { benignMax, interMin, interMax, pathMin }) {
+  const bMax = hasVal(benignMax) ? Number(benignMax) : null;
+  const iMin = hasVal(interMin) ? Number(interMin) : null;
+  const iMax = hasVal(interMax) ? Number(interMax) : null;
+  const pMin = hasVal(pathMin) ? Number(pathMin) : null;
+
+  // Contraction locus when benign threshold > pathogenic threshold (e.g., benignMax = 2, pathMin = 1)
+  const isContraction = bMax !== null && pMin !== null && bMax > pMin;
+
+  if (isContraction) {
+    if (pMin !== null && copyCount <= pMin) return 2; // Pathogenic (contracted)
+    if (iMin !== null && iMax !== null) {
+      const low = Math.min(iMin, iMax);
+      const high = Math.max(iMin, iMax);
+      if (copyCount >= low && copyCount <= high) return 1; // Intermediate
+    }
+    if (bMax !== null && copyCount >= bMax) return 0; // Benign (non-contracted)
+    return 0;
+  }
+
+  // Standard expansion locus (benignMax <= pathMin)
+  if (pMin !== null && copyCount >= pMin) return 2; // Pathogenic (expanded)
+  if (iMin !== null && iMax !== null && copyCount >= iMin && copyCount <= iMax) return 1; // Intermediate
+  if (bMax !== null && copyCount <= bMax) return 0; // Benign
+  return 0;
+}
+
 export function evaluateAlleleState(alleleMotif, copyCount, defaultCutoffs = {}, customRules = {}) {
   if (!alleleMotif || alleleMotif === "NA") return 0; // Benign
 
@@ -7,14 +38,13 @@ export function evaluateAlleleState(alleleMotif, copyCount, defaultCutoffs = {},
   const normMotif = String(alleleMotif).trim().toUpperCase();
   const canonicalAlleleMotif = getCanonicalMotif(normMotif, refMotif);
 
-  // 1. FRONTEND BYPASS FOR CUSTOM MOTIF RULES:
-  // Check if a rule exists for this specific motif or its canonical form
+  // 1. FRONTEND BYPASS FOR CUSTOM MOTIF RULES
   let activeCustomRule = null;
   if (customRules && typeof customRules === "object") {
     for (const [ruleMotif, ruleBounds] of Object.entries(customRules)) {
       const normRuleMotif = String(ruleMotif).trim().toUpperCase();
       if (
-        normRuleMotif === normMotif || 
+        normRuleMotif === normMotif ||
         getCanonicalMotif(normRuleMotif) === canonicalAlleleMotif
       ) {
         activeCustomRule = ruleBounds;
@@ -24,19 +54,7 @@ export function evaluateAlleleState(alleleMotif, copyCount, defaultCutoffs = {},
   }
 
   if (activeCustomRule) {
-    const { benignMax, interMin, interMax, pathMin } = activeCustomRule;
-
-    if (pathMin !== null && pathMin !== undefined && pathMin !== "" && copyCount >= Number(pathMin)) {
-      return 2; // Pathogenic
-    }
-    if (interMin !== null && interMax !== null && interMin !== "" && interMax !== "" && 
-        copyCount >= Number(interMin) && copyCount <= Number(interMax)) {
-      return 1; // Intermediate
-    }
-    if (benignMax !== null && benignMax !== undefined && benignMax !== "" && copyCount <= Number(benignMax)) {
-      return 0; // Benign
-    }
-    return 0;
+    return classifyCopyCount(copyCount, activeCustomRule);
   }
 
   // 2. DEFAULT REFERENCE LOGIC (if no custom rule exists for this motif)
@@ -44,21 +62,17 @@ export function evaluateAlleleState(alleleMotif, copyCount, defaultCutoffs = {},
     .filter(Boolean)
     .map(m => String(m).trim().toUpperCase());
 
-  const isPathoMatch = defaultPathoMotifs.some(m => 
+  const isPathoMatch = defaultPathoMotifs.some(m =>
     m === normMotif || getCanonicalMotif(m, refMotif) === canonicalAlleleMotif
   );
 
   if (isPathoMatch) {
-    const pathMin = defaultCutoffs.pathMin ?? defaultCutoffs.pathogenic_min;
-    const interMin = defaultCutoffs.interMin ?? defaultCutoffs.intermediate_min;
-    const interMax = defaultCutoffs.interMax ?? defaultCutoffs.intermediate_max;
-    const benignMax = defaultCutoffs.benignMax ?? defaultCutoffs.benign_max;
-
-    if (pathMin !== null && pathMin !== undefined && pathMin !== "" && copyCount >= Number(pathMin)) return 2;
-    if (interMin !== null && interMax !== null && interMin !== "" && interMax !== "" &&
-        copyCount >= Number(interMin) && copyCount <= Number(interMax)) return 1;
-    if (benignMax !== null && benignMax !== undefined && benignMax !== "" && copyCount <= Number(benignMax)) return 0;
-    return 0;
+    return classifyCopyCount(copyCount, {
+      pathMin: defaultCutoffs.pathMin ?? defaultCutoffs.pathogenic_min,
+      interMin: defaultCutoffs.interMin ?? defaultCutoffs.intermediate_min,
+      interMax: defaultCutoffs.interMax ?? defaultCutoffs.intermediate_max,
+      benignMax: defaultCutoffs.benignMax ?? defaultCutoffs.benign_max
+    });
   }
 
   return 0;

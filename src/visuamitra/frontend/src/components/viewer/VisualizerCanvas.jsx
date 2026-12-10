@@ -110,7 +110,7 @@ export default function VisualizerCanvas({
   const TEXT_VERTICAL_OFFSET = (TRACK_HEIGHT / 2) + (baseFontSize * 0.35); 
   const SAMPLE_PADDING_BORDER = Math.max(45, baseFontSize * 3.0);
   
-  const HEADER_TOP = Math.max(80, baseFontSize * 4.2); 
+  const HEADER_TOP = Math.max(45, baseFontSize * 2.5); 
   const REF_HEIGHT = (isDecomp || isCombined) ? TRACK_HEIGHT + (baseFontSize * 2.0) : 0; 
   const AXIS_HEIGHT = Math.max(75, baseFontSize * 4);
 
@@ -241,66 +241,6 @@ export default function VisualizerCanvas({
         {hoverX !== null && (
           <line x1={hoverX} y1={0} x2={hoverX} y2={TOTAL_HEIGHT - AXIS_HEIGHT} stroke="#444" strokeWidth="1.5" strokeDasharray="4,2" opacity="0.4" pointerEvents="none" />
         )}
-
-        {/* SVG INLINE ALLELE LEGEND (RIGHT-ALIGNED ON SAME LINE AS SAMPLE NAME) */}
-        {tagViewMode === "allele" && (() => {
-          const legendFontSize = Math.max(10, baseFontSize - 2);
-          const legendCharWidth = isWideFont ? legendFontSize * 0.78 : legendFontSize * 0.6;
-          const circleRadius = Math.max(4, legendFontSize * 0.35);
-
-          const items = [
-            { label: "Benign", color: ALLELE_CIRCLE_COLORS[0] },
-            { label: "Intermediate", color: ALLELE_CIRCLE_COLORS[1] },
-            { label: "Pathogenic", color: ALLELE_CIRCLE_COLORS[2] }
-          ];
-
-          const titleText = "Allele:";
-          const itemPadding = 20;
-          const totalLegendWidth =
-            (titleText.length * legendCharWidth) +
-            16 +
-            items.reduce(
-              (acc, item) => acc + (circleRadius * 2) + 6 + (item.label.length * legendCharWidth) + itemPadding,
-              -itemPadding
-            );
-
-          const legendStartX = Math.max(
-            leftMarginOffset + 220,
-            totalSvgWidth - (margins?.right || 30) - totalLegendWidth
-          );
-
-          let currentX = (titleText.length * legendCharWidth) + 16;
-
-          return (
-            <g transform={`translate(${legendStartX}, 15)`} style={{ fontFamily: currentFont, fontSize: `${legendFontSize}px` }}>
-              <text x="0" y="10" fontWeight="bold" fill="#374151">
-                {titleText}
-              </text>
-              
-              {items.map((item, idx) => {
-                const itemX = currentX;
-                const textX = itemX + (circleRadius * 2) + 6;
-                const textWidth = item.label.length * legendCharWidth;
-                
-                currentX += (circleRadius * 2) + 6 + textWidth + itemPadding;
-
-                return (
-                  <g key={idx}>
-                    <circle 
-                      cx={itemX + circleRadius} 
-                      cy={10 - (circleRadius / 2)} 
-                      r={circleRadius} 
-                      fill={item.color} 
-                    />
-                    <text x={textX} y="10" fill="#4b5563">
-                      {item.label}
-                    </text>
-                  </g>
-                );
-              })}
-            </g>
-          );
-        })()}
         
         {/* GLOBAL SAMPLE NAME LABEL (COMBINED VIEW) */}
         {isCombined && selectedSamples[0] && (
@@ -520,5 +460,5 @@ export default function VisualizerCanvas({
 
 const containerStyle = {
   width: "100%", display: "block", overflowX: "auto", overflowY: "hidden", 
-  background: "#fff", borderRadius: 10, border: "1px solid #eee", boxShadow: "0px 4px 12px rgba(0, 0, 0, 0.05)"
+  background: "transparent", borderRadius: 0, border: "none", boxShadow: "none"
 };

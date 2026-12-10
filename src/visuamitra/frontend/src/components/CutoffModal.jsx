@@ -5,6 +5,7 @@ export default function CutoffModal({
   onClose, 
   cutoffs = {}, 
   defaultCutoffs = {}, 
+  geneName = "",
   motif = "",
   pathogenicMotifsList = [], // e.g. ["CAG", "CCG"]
   allAvailableMotifs = [],   // Motifs from Legend e.g. ["CAG", "CCG", "AGG", "GCC"]
@@ -32,15 +33,26 @@ export default function CutoffModal({
   // List of added custom motif overrides
   const [addedCutoffs, setAddedCutoffs] = useState({});
 
-  const isValidVal = (val) => val !== undefined && val !== null && val !== "" && val !== "NA" && !isNaN(val);
+  const isValidVal = (val) =>
+    val !== undefined &&
+    val !== null &&
+    val !== "" &&
+    val !== "NA" &&
+    !isNaN(val) &&
+    Number(val) >= 0;
 
   useEffect(() => {
     if (isOpen) {
       setSelectedPathMotif(motif || (pathogenicMotifsList[0] ?? ""));
-      setBenignMax(isValidVal(cutoffs?.benignMax) ? cutoffs.benignMax : "");
-      setInterMin(isValidVal(cutoffs?.interMin) ? cutoffs.interMin : "");
-      setInterMax(isValidVal(cutoffs?.interMax) ? cutoffs.interMax : "");
-      setPathMin(isValidVal(cutoffs?.pathMin) ? cutoffs.pathMin : "");
+      const initBenign = cutoffs?.benignMax ?? cutoffs?.benign_max;
+      const initInterMin = cutoffs?.interMin ?? cutoffs?.intermediate_min;
+      const initInterMax = cutoffs?.interMax ?? cutoffs?.intermediate_max;
+      const initPathMin = cutoffs?.pathMin ?? cutoffs?.pathogenic_min;
+
+      setBenignMax(isValidVal(initBenign) ? initBenign : "");
+      setInterMin(isValidVal(initInterMin) ? initInterMin : "");
+      setInterMax(isValidVal(initInterMax) ? initInterMax : "");
+      setPathMin(isValidVal(initPathMin) ? initPathMin : "");
       setAddedCutoffs(customMotifCutoffs || {});
     }
   }, [isOpen, cutoffs, motif, pathogenicMotifsList, customMotifCutoffs]);
@@ -61,6 +73,25 @@ export default function CutoffModal({
     }
     return `${num} units`;
   };
+
+  // Resolve defaults (supports both camelCase and snake_case keys)
+  const defBenignMax = defaultCutoffs?.benignMax ?? defaultCutoffs?.benign_max;
+  const defInterMin  = defaultCutoffs?.interMin  ?? defaultCutoffs?.intermediate_min;
+  const defInterMax  = defaultCutoffs?.interMax  ?? defaultCutoffs?.intermediate_max;
+  const defPathMin   = defaultCutoffs?.pathMin   ?? defaultCutoffs?.pathogenic_min;
+
+  // Detect contraction mode (e.g., HMNR7_VWA1 where benign threshold > pathogenic threshold)
+  const effBenignMax = isValidVal(benignMax) ? Number(benignMax) : isValidVal(defBenignMax) ? Number(defBenignMax) : null;
+  const effPathMin   = isValidVal(pathMin)   ? Number(pathMin)   : isValidVal(defPathMin)   ? Number(defPathMin)   : null;
+  const isContractionMode = effBenignMax !== null && effPathMin !== null && effBenignMax > effPathMin;
+  const resolvedGene =
+    geneName ||
+    defaultCutoffs?.Gene ||
+    defaultCutoffs?.LocusID ||
+    defaultCutoffs?.gene ||
+    "";
+  const resolvedMotif = selectedPathMotif || motif || "";
+  const mechanismLabel = isContractionMode ? "Contraction" : "Expansion";
 
   const handleAddCustomMotifRule = () => {
     if (!newMotif) return;
@@ -172,24 +203,48 @@ export default function CutoffModal({
           </button>
         </div>
 
-        
+        {/* Locus / Motif / Mechanism Tag */}
+        <div style={{ display: "flex", alignItems: "center" }}>
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.45em",
+              padding: "0.35em 0.8em",
+              borderRadius: "9999px",
+              fontSize: smallTextFontSizeEm,
+              fontWeight: "700",
+              backgroundColor: isContractionMode ? "#fef2f2" : "#eaf3ec",
+              color: isContractionMode ? "#b91c1c" : "#256335",
+              border: `1px solid ${isContractionMode ? "#fecaca" : "#bbf7d0"}`
+            }}
+          >
+            {[resolvedGene, resolvedMotif, mechanismLabel].filter(Boolean).join(" - ")}
+          </span>
+        </div>
 
         {/* SECTION 2: Standard Threshold Inputs Grid */}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1em" }}>
-          {/* Benign Max */}
+          {/* Benign Max / Min */}
           <div style={{ display: "flex", flexDirection: "column", gap: "0.35em" }}>
             <label style={{ fontSize: labelFontSizeEm, fontWeight: "600", color: "#334155" }}>
-              Benign Max (Units)
+              {isContractionMode ? "Benign Min (Units)" : "Benign Max (Units)"}
             </label>
             <input
               type="number"
-              placeholder={isValidVal(defaultCutoffs?.benignMax) ? `Default: ${defaultCutoffs.benignMax}` : "N/A"}
+              placeholder={isValidVal(defBenignMax) ? `Default: ${defBenignMax}` : "N/A"}
               value={benignMax}
               onChange={(e) => setBenignMax(e.target.value)}
               style={inputStyle(labelFontSizeEm)}
             />
             <span style={{ fontSize: smallTextFontSizeEm, color: "#64748b" }}>
-              {benignMax !== "" ? formatBpHelper(benignMax) : isValidVal(defaultCutoffs?.benignMax) ? `Default: ${formatBpHelper(defaultCutoffs.benignMax)}` : "≤ threshold is Benign"}
+              {benignMax !== ""
+                ? `${formatBpHelper(benignMax)} (${isContractionMode ? "≥" : "≤"} is Benign)`
+                : isValidVal(defBenignMax)
+                ? `Default: ${formatBpHelper(defBenignMax)} (${isContractionMode ? "≥" : "≤"} is Benign)`
+                : isContractionMode
+                ? "≥ threshold is Benign"
+                : "≤ threshold is Benign"}
             </span>
           </div>
 
@@ -200,13 +255,17 @@ export default function CutoffModal({
             </label>
             <input
               type="number"
-              placeholder={isValidVal(defaultCutoffs?.interMin) ? `Default: ${defaultCutoffs.interMin}` : "N/A"}
+              placeholder={isValidVal(defInterMin) ? `Default: ${defInterMin}` : "N/A"}
               value={interMin}
               onChange={(e) => setInterMin(e.target.value)}
               style={inputStyle(labelFontSizeEm)}
             />
             <span style={{ fontSize: smallTextFontSizeEm, color: "#64748b" }}>
-              {interMin !== "" ? formatBpHelper(interMin) : isValidVal(defaultCutoffs?.interMin) ? `Default: ${formatBpHelper(defaultCutoffs.interMin)}` : "Start of intermediate zone"}
+              {interMin !== ""
+                ? formatBpHelper(interMin)
+                : isValidVal(defInterMin)
+                ? `Default: ${formatBpHelper(defInterMin)}`
+                : "Start of intermediate zone"}
             </span>
           </div>
 
@@ -217,30 +276,40 @@ export default function CutoffModal({
             </label>
             <input
               type="number"
-              placeholder={isValidVal(defaultCutoffs?.interMax) ? `Default: ${defaultCutoffs.interMax}` : "N/A"}
+              placeholder={isValidVal(defInterMax) ? `Default: ${defInterMax}` : "N/A"}
               value={interMax}
               onChange={(e) => setInterMax(e.target.value)}
               style={inputStyle(labelFontSizeEm)}
             />
             <span style={{ fontSize: smallTextFontSizeEm, color: "#64748b" }}>
-              {interMax !== "" ? formatBpHelper(interMax) : isValidVal(defaultCutoffs?.interMax) ? `Default: ${formatBpHelper(defaultCutoffs.interMax)}` : "End of intermediate zone"}
+              {interMax !== ""
+                ? formatBpHelper(interMax)
+                : isValidVal(defInterMax)
+                ? `Default: ${formatBpHelper(defInterMax)}`
+                : "End of intermediate zone"}
             </span>
           </div>
 
-          {/* Path Min */}
+          {/* Path Min / Max */}
           <div style={{ display: "flex", flexDirection: "column", gap: "0.35em" }}>
             <label style={{ fontSize: labelFontSizeEm, fontWeight: "600", color: "#334155" }}>
-              Pathogenic Min (Units)
+              {isContractionMode ? "Pathogenic Max (Units)" : "Pathogenic Min (Units)"}
             </label>
             <input
               type="number"
-              placeholder={isValidVal(defaultCutoffs?.pathMin) ? `Default: ${defaultCutoffs.pathMin}` : "N/A"}
+              placeholder={isValidVal(defPathMin) ? `Default: ${defPathMin}` : "N/A"}
               value={pathMin}
               onChange={(e) => setPathMin(e.target.value)}
               style={inputStyle(labelFontSizeEm)}
             />
             <span style={{ fontSize: smallTextFontSizeEm, color: "#64748b" }}>
-              {pathMin !== "" ? formatBpHelper(pathMin) : isValidVal(defaultCutoffs?.pathMin) ? `Default: ${formatBpHelper(defaultCutoffs.pathMin)}` : "≥ threshold is Pathogenic"}
+              {pathMin !== ""
+                ? `${formatBpHelper(pathMin)} (${isContractionMode ? "≤" : "≥"} is Pathogenic)`
+                : isValidVal(defPathMin)
+                ? `Default: ${formatBpHelper(defPathMin)} (${isContractionMode ? "≤" : "≥"} is Pathogenic)`
+                : isContractionMode
+                ? "≤ threshold is Pathogenic"
+                : "≥ threshold is Pathogenic"}
             </span>
           </div>
         </div>
@@ -324,7 +393,10 @@ export default function CutoffModal({
             {Object.entries(addedCutoffs).map(([mName, rules]) => (
               <div key={mName} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#ffffff", padding: "0.35em 0.6em", borderRadius: "0.25em", border: "1px solid #cbd5e1", fontSize: smallTextFontSizeEm }}>
                 <span>
-                  <strong>{mName}</strong>: Benign Max: {rules.benignMax ?? "N/A"}, Inter: {rules.interMin ?? "N/A"}-{rules.interMax ?? "N/A"}, Path Min: {rules.pathMin ?? "N/A"}
+                  <strong>{mName}</strong>:{" "}
+                  {rules.benignMax !== null && rules.pathMin !== null && rules.benignMax > rules.pathMin
+                    ? `Benign Min: ${rules.benignMax}, Inter: ${rules.interMin ?? "N/A"}-${rules.interMax ?? "N/A"}, Path Max: ${rules.pathMin}`
+                    : `Benign Max: ${rules.benignMax ?? "N/A"}, Inter: ${rules.interMin ?? "N/A"}-${rules.interMax ?? "N/A"}, Path Min: ${rules.pathMin ?? "N/A"}`}
                 </span>
                 <button
                   onClick={() => handleRemoveCustomMotifRule(mName)}

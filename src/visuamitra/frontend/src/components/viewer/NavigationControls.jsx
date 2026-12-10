@@ -1,4 +1,5 @@
 import React from "react";
+import { useNavigate } from "react-router-dom";
 import GenomicLocationPicker from "../GenomicLocationPicker";
 
 export default function NavigationControls({
@@ -8,13 +9,50 @@ export default function NavigationControls({
   selectedIdx,
   onSelect,
   onOpenSettings,
-  baseFontSize = 13
+  baseFontSize = 13,
+  theme = "light"
 }) {
+  const navigate = useNavigate();
+
   return (
-    <div style={{ ...navWrapperStyle, fontSize: `${baseFontSize}px` }}>
-      {/* Navigation center group */}
+    <div
+      style={{
+        ...navWrapperStyle,
+        fontSize: `${baseFontSize}px`,
+        background: theme === "dark" ? "#111" : "#fafafa",
+      }}
+    >
+      {/* Left: Back to Upload */}
+      <button
+        onClick={() => navigate("/upload")}
+        style={{ ...backBtnStyle, fontSize: `${baseFontSize}px` }}
+        //onMouseEnter={(e) => (e.currentTarget.style.background = "#eaf3ec")}
+        //onMouseLeave={(e) => (e.currentTarget.style.background = "#fff")}
+      >
+        ← Back to Upload
+      </button>
+
+      {/* Center: Locus Navigation */}
       <div style={{ display: "flex", alignItems: "center", gap: "0.75em", flexGrow: 1, justifyContent: "center" }}>
-        <button onClick={onPrev} style={{ ...btnStyle, fontSize: `${baseFontSize}px` }}>
+        <span
+          style={{
+            fontSize: "0.85em",
+            fontWeight: "700",
+            letterSpacing: "0.05em",
+            textTransform: "uppercase",
+            color: "#64748b",
+            paddingRight: "0.65em",
+            marginRight: "0.15em",
+            borderRight: "1px solid #cbd5e1"
+          }}
+        >
+          Locus
+        </span>
+        <button 
+          onClick={onPrev} 
+          disabled={selectedIdx <= 0}
+          style={{ ...btnStyle, fontSize: `${baseFontSize}px`, opacity: selectedIdx <= 0 ? 0.45 : 1,
+                  cursor: selectedIdx <= 0 ? "not-allowed" : "pointer" }}>
           ⟵ Previous
         </button>
 
@@ -25,12 +63,18 @@ export default function NavigationControls({
           baseFontSize={baseFontSize} 
         />
 
-        <button onClick={onNext} style={{ ...btnStyle, fontSize: `${baseFontSize}px` }}>
+        <button 
+          onClick={onNext}
+          disabled={!rows || selectedIdx >= rows.length -1}
+          style={{ ...btnStyle, fontSize: `${baseFontSize}px`,
+                  opacity: !rows || selectedIdx >= rows.length - 1 ? 0.45 : 1,
+                  cursor: !rows || selectedIdx >= rows.length - 1 ? "not-allowed" : "pointer"
+           }}>
           Next ⟶
         </button>
       </div>
 
-      {/* View / Settings button aligned to the right */}
+      {/* Right: View / Settings */}
       <button
         onClick={onOpenSettings}
         style={{ ...settingsBtnStyle, fontSize: `${baseFontSize}px` }}
@@ -51,13 +95,16 @@ const navWrapperStyle = {
   padding: "0 0.625em"
 };
 
-const btnStyle = { 
-  padding: "0.25em 0.75em", 
-  cursor: "pointer", 
-  borderRadius: "0.25em", 
-  border: "0.0625em solid #ccc", 
-  background: "#fff",
-  fontWeight: "500"
+const btnStyle = {
+  padding: "0.375em 0.75em",
+  fontWeight: "600",
+  cursor: "pointer",
+  border: "0.0625em solid #328547",
+  borderRadius: "0.375em",
+  background: "#328547",
+  color: "#ffffff",
+  transition: "all 0.2s",
+  boxShadow: "0 0.0625em 0.125em rgba(0,0,0,0.05)"
 };
 
 const settingsBtnStyle = {
@@ -70,4 +117,17 @@ const settingsBtnStyle = {
   color: "#eaf3ec",
   marginLeft: "1.25em",
   transition: "all 0.2s"
+};
+
+const backBtnStyle = {
+  padding: "0.375em 0.75em",
+  fontWeight: "600",
+  cursor: "pointer",
+  border: "0.0625em solid #328547",
+  borderRadius: "0.375em",
+  background: "#328547",
+  color: "#eaf3ec",
+  marginRight: "1.25em",
+  transition: "all 0.2s",
+  //whiteSpace: "nowrap"
 };

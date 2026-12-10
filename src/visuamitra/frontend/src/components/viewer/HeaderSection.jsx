@@ -168,7 +168,7 @@ const itemStyle = {
 const parentContainer = {
   width: "100%",
   maxWidth: "1200px",
-  margin: "0 auto 20px auto",
+  margin: "0 auto 28px auto",
 };
 
 const topRowStyle = {
