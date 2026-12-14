@@ -183,7 +183,7 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
 
   const fetchPageTSV = useCallback(async (cursor, signal) => {
     // EXTRACT TARGET LOCUS COORDINATES FROM ACTIVE ROW OR SEARCH INPUTS
-    const activeRow = pages[currentPageIndex]?.[selectedIdx];
+    const activeRow = pagesRef.current[currentPageIndex]?.[selectedIdx];
     const targetChr = activeRow?.Chrom || chr;
     const targetStart = activeRow?.Start ?? start;
     const targetEnd = activeRow?.End ?? endPos;
@@ -435,7 +435,7 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
       isMounted = false;
       controller.abort();
     };
-  }, [filterTrigger, selectedSampleIndices, vcfFile, tbiFile, currentPageIndex, selectedIdx, chr, start, endPos, currentPage, viewMode]);
+  }, [filterTrigger, selectedSampleIndices, vcfFile, tbiFile, currentPageIndex, selectedIdx, chr, start, endPos, currentPage, pages, viewMode]);
 
   const goNext = () => {
     const currentRows = pages[currentPageIndex] || [];

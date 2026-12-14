@@ -27,7 +27,9 @@ export default function Viewer() {
   const { allSamples, initialIndices } = location.state || {};
 
   const [showSettings, setShowSettings] = useState(false);
-  const [viewMode, setViewMode] = useState("decomposition");
+  const [viewMode, setViewMode] = useState(() =>
+    initialIndices && initialIndices.length > 1 ? "overview" : "decomposition"
+  );
   const [tagViewMode, setTagViewMode] = useState("sample");
   const [zoomFactor, setZoomFactor] = useState(1);
   const [settings, setSettings] = useState({
@@ -68,6 +70,22 @@ export default function Viewer() {
   };
   // State for custom motif rules
   const [customMotifCutoffs, setCustomMotifCutoffs] = useState({});
+  // Persistent Custom Sample Metadata (retained across loci until cleared)
+  const [sampleMetadataState, setSampleMetadataState] = useState({
+    metadataMap: {},
+    availableCategories: [],
+    selectedCategory: "AlleleType",
+    fileName: ""
+  });
+
+  const handleClearSampleMetadata = () => {
+    setSampleMetadataState({
+      metadataMap: {},
+      availableCategories: [],
+      selectedCategory: "AlleleType",
+      fileName: ""
+    });
+  };
 
   const {
     loading, error, setError, pages, currentPageIndex, selectedIdx,
@@ -503,6 +521,9 @@ export default function Viewer() {
                 : paginatedIndices.map(idx => availableSamples[idx])
             }
             availableSamples={availableSamples}
+            sampleMetadataState={sampleMetadataState}
+            setSampleMetadataState={setSampleMetadataState}
+            onClearSampleMetadata={handleClearSampleMetadata}
             loading={loading}
             totalSvgWidth={totalSvgWidth}
             scaleX={scaleX}

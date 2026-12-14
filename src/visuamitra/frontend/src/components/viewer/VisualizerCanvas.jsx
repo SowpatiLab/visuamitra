@@ -56,6 +56,9 @@ export default function VisualizerCanvas({
   tagViewMode = "sample", 
   selectedSamples = [],    
   availableSamples = [],
+  sampleMetadataState,
+  setSampleMetadataState,
+  onClearSampleMetadata,
   totalSvgWidth, 
   scaleX, 
   getMethylationColor, 
@@ -71,7 +74,8 @@ export default function VisualizerCanvas({
 
   if (viewMode === "overview") {
     return (
-      <OverviewDashboard data={data} selectedSamples={selectedSamples} availableSamples={availableSamples} baseFontSize={baseFontSize}/>
+      <OverviewDashboard data={data} selectedSamples={selectedSamples} availableSamples={availableSamples} baseFontSize={baseFontSize}
+                          sampleMetadataState={sampleMetadataState} setSampleMetadataState={setSampleMetadataState} onClearSampleMetadata={onClearSampleMetadata}/>
     );
   }
 

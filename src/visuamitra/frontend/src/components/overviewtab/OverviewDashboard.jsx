@@ -17,13 +17,28 @@ import {
   extractLpmFromDecompTrack
 } from "./utils/overviewDataHelpers";
 
-export default function OverviewDashboard({ data, selectedSamples = [], availableSamples = [], baseFontSize = 13 }) {
+export default function OverviewDashboard({ data, selectedSamples = [], availableSamples = [], baseFontSize = 13,
+                                          sampleMetadataState, setSampleMetadataState, onClearSampleMetadata }) {
+ 
   const row = data;
 
-  // Metadata State
-  const [metadataMap, setMetadataMap] = useState({});
-  const [availableCategories, setAvailableCategories] = useState([]);
-  const [selectedCategory, setSelectedCategory] = useState("AlleleType");
+  // Fallback local state if props aren't passed, otherwise use lifted Viewer state
+  const [localMetaState, setLocalMetaState] = useState({
+    metadataMap: {},
+    availableCategories: [],
+    selectedCategory: "AlleleType",
+    fileName: ""
+  });
+
+  const metaState = sampleMetadataState || localMetaState;
+  const updateMetaState = setSampleMetadataState || setLocalMetaState;
+
+  const { metadataMap, availableCategories, selectedCategory, fileName } = metaState;
+
+  const setSelectedCategory = (cat) => {
+    updateMetaState((prev) => ({ ...prev, selectedCategory: cat }));
+  };
+
   const fileInputRef = useRef(null);
 
   // Floating UI Tooltip State
@@ -125,16 +140,37 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
           map[sId.split("-")[0]] = attrs;
         }
 
-        setMetadataMap(map);
-        setAvailableCategories(categories);
-        if (categories.length > 0) {
-          setSelectedCategory(categories[0]);
+        updateMetaState({
+          metadataMap: map,
+          availableCategories: categories,
+          selectedCategory: categories.length > 0 ? categories[0] : "AlleleType",
+          fileName: file.name
+        });
+
+        if (fileInputRef.current) {
+          fileInputRef.current.value = "";
         }
       } catch (err) {
         alert(`Failed to parse metadata file: ${err.message}`);
       }
     };
     reader.readAsText(file);
+  };
+
+  const handleRemoveMetadata = () => {
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+    if (onClearSampleMetadata) {
+      onClearSampleMetadata();
+    } else {
+      updateMetaState({
+        metadataMap: {},
+        availableCategories: [],
+        selectedCategory: "AlleleType",
+        fileName: ""
+      });
+    }
   };
 
   // MEMOIZE SCATTER POINTS & WATERFALL BARS (Prevents jitter recalculations on hover)
@@ -362,8 +398,14 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
   }, [row, selectedSamples, availableSamples, metadataMap, selectedCategory]);
 
   const activeGroupValues = useMemo(() => {
-    return Array.from(new Set([...scatterPoints, ...lpmScatterPoints].map((p) => p.groupVal))).sort();
-  }, [scatterPoints, lpmScatterPoints]);
+    return Array.from(
+      new Set([
+        ...waterfallBars.map((b) => b.groupVal),
+        ...scatterPoints.map((p) => p.groupVal),
+        ...lpmScatterPoints.map((p) => p.groupVal)
+      ])
+    ).sort();
+  }, [waterfallBars, scatterPoints, lpmScatterPoints]);
 
   const groupColorMap = useMemo(() => {
     const map = {};
@@ -415,21 +457,11 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
         gap: "1.25em"
       }}
     >
-      {/* 1. FULL-WIDTH ALLELE LENGTH WATERFALL PLOT (FIRST PLOT) */}
-      <OverviewWaterfallPlot
-        bars={waterfallBars}
-        maxAxisLen={maxAxisLen}
-        activePt={activePt}
-        handlePointHover={handlePointHover}
-        handlePointLeave={handlePointLeave}
-        metaFontSizeEm={metaFontSizeEm}
-        tickFontSizeEm={tickFontSizeEm}
-        legendFontSizeEm={legendFontSizeEm}
-      />
-
-      {/* 2. CONTROL BAR */}
+      {/* 1. CONTROL BAR (ABOVE ALL PLOTS) */}
       <OverviewControlBar
         metadataCount={Object.keys(metadataMap).length}
+        fileName={fileName}
+        onRemoveMetadata={handleRemoveMetadata}
         fileInputRef={fileInputRef}
         handleFileUpload={handleFileUpload}
         selectedCategory={selectedCategory}
@@ -440,11 +472,25 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
         legendFontSizeEm={legendFontSizeEm}
       />
 
-      {/* 3. DYNAMIC LEGEND */}
+      {/* 2. DYNAMIC LEGEND */}
       <OverviewLegend
         selectedCategory={selectedCategory}
         activeGroupValues={activeGroupValues}
         groupColorMap={groupColorMap}
+        legendFontSizeEm={legendFontSizeEm}
+      />
+
+      {/* 3. FULL-WIDTH ALLELE LENGTH WATERFALL PLOT */}
+      <OverviewWaterfallPlot
+        bars={waterfallBars}
+        maxAxisLen={maxAxisLen}
+        selectedCategory={selectedCategory}
+        groupColorMap={groupColorMap}
+        activePt={activePt}
+        handlePointHover={handlePointHover}
+        handlePointLeave={handlePointLeave}
+        metaFontSizeEm={metaFontSizeEm}
+        tickFontSizeEm={tickFontSizeEm}
         legendFontSizeEm={legendFontSizeEm}
       />
 
