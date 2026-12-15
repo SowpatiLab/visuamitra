@@ -9,6 +9,7 @@ from typing import Optional, Any
 import base64
 import re
 from pathlib import Path
+import uuid
 
 from .visuamitra_script import (
     visuamitra_data_extract_stream, 
@@ -18,7 +19,18 @@ from .visuamitra_script import (
 
 router = APIRouter()
 
+_SESSION_CACHE: dict[str, dict[str, Optional[str]]] = {}
 _CLI_PATHS_CACHE = {"vcf": None, "tbi": None}
+
+def resolve_session_paths(session_id: Optional[str]):
+    """Safely look up cached VCF and TBI paths for a specific browser session."""
+    if session_id and session_id in _SESSION_CACHE:
+        entry = _SESSION_CACHE[session_id]
+        vcf_p = entry.get("vcf")
+        tbi_p = entry.get("tbi")
+        if vcf_p and os.path.exists(vcf_p):
+            return vcf_p, (tbi_p if tbi_p and os.path.exists(tbi_p) else None)
+    return None, None
 
 def encode_cursor(chr, pos):
     raw = f"{chr}:{pos}"
@@ -41,6 +53,7 @@ def numerical_sort_key(s):
 async def vcf_overview_summary(
     vcf: Any = File(None),
     tbi: Any = File(None),
+    session_id: Optional[str] = Form(None),
     vcf_path: Optional[str] = Form(None),
     tbi_path: Optional[str] = Form(None),
     chr: str = Form(...),
@@ -53,10 +66,13 @@ async def vcf_overview_summary(
 ):
     working_vcf_path = ""
     is_browser_upload = (vcf and hasattr(vcf, "filename") and vcf.filename)
+    cached_vcf, _ = resolve_session_paths(session_id)
 
-    # 1. Resolve from vcf_path or active session cache
+    # 1. Resolve from vcf_path, per-user session_id cache, or CLI cache
     if vcf_path and os.path.isabs(vcf_path):
         working_vcf_path = vcf_path
+    elif cached_vcf:
+        working_vcf_path = cached_vcf
     elif _CLI_PATHS_CACHE.get("vcf") and os.path.exists(_CLI_PATHS_CACHE["vcf"]):
         working_vcf_path = _CLI_PATHS_CACHE["vcf"]
 
@@ -132,22 +148,26 @@ async def get_vcf_metadata(
 ):
     """Returns the list of samples, contigs, and metadata description."""
     try:
-        # CASE 1: Browser Upload Mode (Saves to persistent session path)
+        # CASE 1: Browser Upload Mode (Saves to isolated per-user session directory)
         if vcf and hasattr(vcf, "filename") and vcf.filename:
-            session_tmpdir = os.path.join(tempfile.gettempdir(), "visuamitra_active_session")
+            session_id = uuid.uuid4().hex[:12]
+            session_tmpdir = os.path.join(tempfile.gettempdir(), f"visuamitra_session_{session_id}")
             os.makedirs(session_tmpdir, exist_ok=True)
 
             actual_vcf = os.path.join(session_tmpdir, vcf.filename)
             with open(actual_vcf, "wb") as f:
                 shutil.copyfileobj(vcf.file, f)
 
+            actual_tbi = None
             if tbi and hasattr(tbi, "filename") and tbi.filename:
                 actual_tbi = os.path.join(session_tmpdir, tbi.filename)
                 with open(actual_tbi, "wb") as f:
                     shutil.copyfileobj(tbi.file, f)
-                _CLI_PATHS_CACHE["tbi"] = os.path.abspath(actual_tbi)
 
-            _CLI_PATHS_CACHE["vcf"] = os.path.abspath(actual_vcf)
+            _SESSION_CACHE[session_id] = {
+                "vcf": os.path.abspath(actual_vcf),
+                "tbi": os.path.abspath(actual_tbi) if actual_tbi else None
+            }
 
             res = extract_methcutoff(actual_vcf)
             cutoff_info = res[0] if len(res) > 0 else {}
@@ -162,6 +182,7 @@ async def get_vcf_metadata(
                     present_contigs = sorted(list(vcf_hdr.header.contigs), key=numerical_sort_key)
 
             return {
+                "session_id": session_id,
                 "meth_cutoff": cutoff_info,
                 "samples": total_samples,
                 "ref_genome": ref_genome,
@@ -219,6 +240,7 @@ async def get_vcf_metadata(
 async def vcf_to_tsv_cursor(
     vcf: Any = File(None),
     tbi: Any = File(None),
+    session_id: Optional[str] = Form(None),
     vcf_path: Optional[str] = Form(None),       
     tbi_path: Optional[str] = Form(None),       
     last_cursor: Optional[str] = Form(None),
@@ -243,9 +265,12 @@ async def vcf_to_tsv_cursor(
     tmpdir = None
 
     is_browser_upload = (vcf and hasattr(vcf, "filename") and vcf.filename)
+    cached_vcf, cached_tbi = resolve_session_paths(session_id)
 
     if vcf_path and os.path.isabs(vcf_path):
         resolved_vcf = vcf_path
+    elif cached_vcf:
+        resolved_vcf = cached_vcf
     elif not is_browser_upload:
         resolved_vcf = _CLI_PATHS_CACHE["vcf"]
     else:
@@ -253,6 +278,8 @@ async def vcf_to_tsv_cursor(
 
     if tbi_path and os.path.isabs(tbi_path):
         resolved_tbi = tbi_path
+    elif cached_tbi:
+        resolved_tbi = cached_tbi
     elif not is_browser_upload:
         resolved_tbi = _CLI_PATHS_CACHE["tbi"]
     else:

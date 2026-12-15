@@ -83,7 +83,7 @@ export default function VisualizerCanvas({
     return (
       <div style={containerStyle}>
         <div style={{ padding: "40px", textAlign: "center", color: "#666" }}>
-          {loading ? "Fetching genomic data..." : "No sample data available for this locus."}
+          {loading ? "Fetching genomic data..." : "Delay in fetching (or) No sample data available for this locus."}
         </div>
       </div>
     );

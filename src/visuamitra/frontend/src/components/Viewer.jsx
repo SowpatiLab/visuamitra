@@ -88,7 +88,7 @@ export default function Viewer() {
   };
 
   const {
-    loading, error, setError, pages, currentPageIndex, selectedIdx,
+    loading, error, setError, pages, currentPageIndex, selectedIdx, hasNext,
     chr, setChr, start, setStart, endPos, setEndPos, availableChroms = [],
     setSelectedIdx, applyRegionFilter, goNext, goPrev, methThreshold, customCutoffs, updateCutoffs, resetCutoffs, defaultCutoffs,
     availableSamples = [],
@@ -303,7 +303,7 @@ export default function Viewer() {
         }}
       >
         <NavigationControls 
-          onPrev={goPrev} onNext={goNext} rows={allLoadedRows} selectedIdx={globalSelectedIdx} baseFontSize={currentFontSize}
+          onPrev={goPrev} onNext={goNext} hasNext={hasNext} rows={allLoadedRows} selectedIdx={globalSelectedIdx} baseFontSize={currentFontSize}
           onSelect={(globalIdx) => {
             let count = 0;
             for (let i = 0; i < pages.length; i++) {
@@ -512,7 +512,7 @@ export default function Viewer() {
 
           <VisualizerCanvas 
             key={`${row?.Chrom}-${row?.Start}-${JSON.stringify(customMotifCutoffs)}-${JSON.stringify(customCutoffs)}`}
-            data={row}
+            data={viewMode === "overview" && !row?.overviewLoaded ? {} : row}
             viewMode={effectiveViewMode}
             tagViewMode={tagViewMode}
             selectedSamples={
@@ -524,7 +524,7 @@ export default function Viewer() {
             sampleMetadataState={sampleMetadataState}
             setSampleMetadataState={setSampleMetadataState}
             onClearSampleMetadata={handleClearSampleMetadata}
-            loading={loading}
+            loading={loading || (viewMode === "overview" && Boolean(row?.Chrom) && !row?.overviewLoaded)}
             totalSvgWidth={totalSvgWidth}
             scaleX={scaleX}
             getMethylationColor={getMethylationColor}

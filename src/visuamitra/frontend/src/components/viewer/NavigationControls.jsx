@@ -5,6 +5,7 @@ import GenomicLocationPicker from "../GenomicLocationPicker";
 export default function NavigationControls({
   onPrev,
   onNext,
+  hasNext,
   rows,
   selectedIdx,
   onSelect,
@@ -13,7 +14,8 @@ export default function NavigationControls({
   theme = "light"
 }) {
   const navigate = useNavigate();
-
+  const isNextDisabled = hasNext !== undefined ? !hasNext : (!rows || selectedIdx >= rows.length - 1);
+  
   return (
     <div
       style={{
@@ -65,10 +67,10 @@ export default function NavigationControls({
 
         <button 
           onClick={onNext}
-          disabled={!rows || selectedIdx >= rows.length -1}
+          disabled={isNextDisabled}
           style={{ ...btnStyle, fontSize: `${baseFontSize}px`,
-                  opacity: !rows || selectedIdx >= rows.length - 1 ? 0.45 : 1,
-                  cursor: !rows || selectedIdx >= rows.length - 1 ? "not-allowed" : "pointer"
+                  opacity: isNextDisabled ? 0.45 : 1,
+                  cursor: isNextDisabled ? "not-allowed" : "pointer"
            }}>
           Next ⟶
         </button>

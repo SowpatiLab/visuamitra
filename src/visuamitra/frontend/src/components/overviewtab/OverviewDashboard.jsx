@@ -427,7 +427,7 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
   ) {
     return (
       <div style={{ padding: "2.5em", textAlign: "center", color: "#666", background: "#fff", borderRadius: "0.625em", fontSize: rootFontSizeRem }}>
-        No sample data compiled to generate summary plots.
+        Lag in loading (or) No sample data compiled to generate summary plots.
       </div>
     );
   }

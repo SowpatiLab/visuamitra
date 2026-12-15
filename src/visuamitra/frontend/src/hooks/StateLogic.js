@@ -1,61 +1,76 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { parseTSV } from "../utils/parseTSV";
-import strchiveCutoffs from "../assets/strchive_cutoffs.json"
+import strchiveCutoffs from "../assets/strchive_cutoffs.json";
 
 const extractMetadataAndClean = (text, setMethThreshold, setAvailableSamples, setRefGenome) => {
   if (!text) return "";
-  
-  // split by any newline type
+
   const lines = text.split(/\r?\n/);
-  
+
   const filteredLines = lines.filter(line => {
     const trimmed = line.trim();
     if (!trimmed) return false;
-    
-    // Keep the main column header (starts with one #, not ##)
+
     if (trimmed.startsWith("#") && !trimmed.startsWith("##")) return true;
 
-    // Extract specific metadata values
     if (trimmed.startsWith("##METADATA")) {
       const parts = trimmed.split("\t");
       if (parts.length > 1) setMethThreshold(parts[1]);
-      return false;   
+      return false;
     }
 
     if (trimmed.startsWith("##REF_GENOME")) {
       const parts = trimmed.split("\t");
       if (parts.length > 1) {
-        setRefGenome(parts[1].trim()); // Sets "hg38" or "t2t-chm13"
+        setRefGenome(parts[1].trim());
       }
       return false;
     }
-    
-    // Drop other file-level headers (##)
+
     if (trimmed.startsWith("##")) return false;
-  
+
     return true;
   });
 
-  // Re-join with a standard Unix newline
   return filteredLines.join("\n");
 };
 
 export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "decomposition") {
-  // STATE DEFINITIONS
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [pages, setPages] = useState([]);
-  const [cursorHistory, setCursorHistory] = useState([null]);
+  const [pages, setPages] = useState(() => {
+    if (!initialState?.tsvText) return [];
+    const cleanText = extractMetadataAndClean(
+      initialState.tsvText,
+      () => {},
+      () => {},
+      () => {}
+    );
+    const parsed = parseTSV(cleanText).filter(r => r && r.Chrom !== "Chrom");
+    return parsed.length > 0 ? [parsed] : [];
+  });
+  const [cursorHistory, setCursorHistory] = useState([null, initialState?.lastCursor || null]);
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [availableSamples, setAvailableSamples] = useState(initialState?.allSamples || []);
   const [availableChroms, setAvailableChroms] = useState(initialState?.contigs || []);
   const [isMetadataExpanded, setIsMetadataExpanded] = useState(false);
-  const lastSamplesRef = useRef(JSON.stringify(initialState?.initialIndices || [0]));
-  const lastPageRef = useRef(1);
-  
-  // Initialize from initialState so the first fetch has the right indices
-  const [selectedSampleIndices, setSelectedSampleIndices] = useState(initialState?.initialIndices || [0]);
+
+  const initialIndices = useMemo(() => {
+    if (Array.isArray(initialState?.initialIndices) && initialState.initialIndices.length > 0) {
+      return initialState.initialIndices;
+    }
+    if (Array.isArray(initialState?.allSamples) && initialState.allSamples.length > 0) {
+      return initialState.allSamples.map((_, i) => i);
+    }
+    return [0];
+  }, [initialState]);
+
+  const [selectedSampleIndices, setSelectedSampleIndices] = useState(initialIndices);
+  const lastSamplesRef = useRef(JSON.stringify(initialIndices));
+  const inFlightKeyRef = useRef(null);
+  const completedOverviewKeysRef = useRef(new Set());
+  const hydratedInitialTsvRef = useRef(false);
 
   const [customCutoffs, setCustomCutoffs] = useState({
     benignMax: null,
@@ -69,24 +84,34 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
   const [filterTrigger, setFilterTrigger] = useState(0);
   const [methThreshold, setMethThreshold] = useState("");
   const [refGenome, setRefGenome] = useState("hg38");
-  const pageSize = initialState?.pageSize || 500;
+  const pageSize = 500;
   const [expectedMotifOverrideColor, setExpectedMotifOverrideColor] = useState(null);
 
-  // PAGINATION STATE 
+  // Extract metadata from initialState.tsvText once on mount (pages[0] is already initialized above)
+  useEffect(() => {
+    if (hydratedInitialTsvRef.current || !initialState?.tsvText) return;
+    hydratedInitialTsvRef.current = true;
+
+    extractMetadataAndClean(
+      initialState.tsvText,
+      setMethThreshold,
+      setAvailableSamples,
+      setRefGenome
+    );
+  }, [initialState]);
+
+  // PAGINATION STATE
   const [currentPage, setCurrentPage] = useState(1);
   const SAMPLES_PER_PAGE = 10;
 
-  // Derived: Calculate which indices belong to the current page
   const paginatedIndices = useMemo(() => {
     const offset = (currentPage - 1) * SAMPLES_PER_PAGE;
     return selectedSampleIndices.slice(offset, offset + SAMPLES_PER_PAGE);
   }, [selectedSampleIndices, currentPage]);
 
   const totalPages = Math.ceil(selectedSampleIndices.length / SAMPLES_PER_PAGE);
-
   const [hoverX, setHoverX] = useState(null);
 
-  // Reset to page 1 if selection changes and current page becomes empty
   useEffect(() => {
     if (currentPage > totalPages && totalPages > 0) {
       setCurrentPage(1);
@@ -94,17 +119,13 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
   }, [selectedSampleIndices.length, totalPages, currentPage]);
 
   const lastLocusKeyRef = useRef(null);
-
-  // Extract current active row
   const currentRow = pages[currentPageIndex]?.[selectedIdx] || null;
 
-  // DERIVE DEFAULT CUTOFFS FROM THE PRE-BUNDLED STRCHIVE JSON MAP
   const defaultCutoffs = useMemo(() => {
     if (!currentRow || !currentRow.Chrom) {
       return { benignMax: null, interMin: null, interMax: null, pathMin: null };
     }
 
-    // 1. Standardize chromosome prefix ("1" -> "chr1")
     const formattedChrom = currentRow.Chrom.startsWith("chr")
       ? currentRow.Chrom
       : `chr${currentRow.Chrom}`;
@@ -112,21 +133,16 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
     const startNum = Number(currentRow.Start);
     const endNum = Number(currentRow.End);
 
-    // 2. Generate potential coordinate keys (Exact VCF 1-based, BED 0-based Start - 1, and End - 1)
     const coordKeys = [
-      `${formattedChrom}:${startNum}-${endNum}`,         // Exact VCF (1-based)
-      `${formattedChrom}:${startNum - 1}-${endNum}`,     // Standard 0-based BED (Start - 1)
-      `${formattedChrom}:${startNum - 1}-${endNum - 1}`  // 0-based both ends
+      `${formattedChrom}:${startNum}-${endNum}`,
+      `${formattedChrom}:${startNum - 1}-${endNum}`,
+      `${formattedChrom}:${startNum - 1}-${endNum - 1}`
     ];
 
-    // 3. Extract Gene ID across various common property names
     const rawGene = currentRow.Gene_id || currentRow.Gene || currentRow.GENE || currentRow.gene || currentRow.ID;
     const geneKey = rawGene ? String(rawGene).toUpperCase().trim() : null;
 
-    // 4. Perform Lookup in strchiveCutoffs
     let match = null;
-
-    // Try coordinate keys first
     for (const key of coordKeys) {
       if (strchiveCutoffs[key]) {
         match = strchiveCutoffs[key];
@@ -134,12 +150,10 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
       }
     }
 
-    // Try Gene ID key if coordinates didn't match
     if (!match && geneKey && strchiveCutoffs[geneKey]) {
       match = strchiveCutoffs[geneKey];
     }
 
-    // 5. Return JSON match if found
     if (match) {
       return {
         benignMax: match.benignMax ?? match.benign_max ?? null,
@@ -149,7 +163,6 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
       };
     }
 
-    // 6. Fallback: Parse values directly from currentRow if present
     const parseVal = (val) => {
       if (val === undefined || val === null || val === "NA" || val === "" || val === "N/A") return null;
       const num = Number(val);
@@ -163,11 +176,10 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
       pathMin:   parseVal(currentRow.pathogenic_min ?? currentRow.PathMin),
     };
   }, [currentRow]);
+
   useEffect(() => {
     if (currentRow?.Chrom && currentRow?.Start && currentRow?.End) {
       const locusKey = `${currentRow.Chrom}_${currentRow.Start}_${currentRow.End}`;
-      
-      // Clear manual color override ONLY when moving to a completely different locus row
       if (lastLocusKeyRef.current && lastLocusKeyRef.current !== locusKey) {
         setExpectedMotifOverrideColor(null);
       }
@@ -175,26 +187,30 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
     }
   }, [currentPageIndex, selectedIdx, currentRow]);
 
-  // STABLE DEPENDENCY STRINGS FOR USECALLBACK
   const paginatedStr = useMemo(() => JSON.stringify(paginatedIndices), [paginatedIndices]);
   const selectedSamplesStr = useMemo(() => JSON.stringify(selectedSampleIndices), [selectedSampleIndices]);
   const pagesRef = useRef(pages);
   pagesRef.current = pages;
 
-  const fetchPageTSV = useCallback(async (cursor, signal) => {
-    // EXTRACT TARGET LOCUS COORDINATES FROM ACTIVE ROW OR SEARCH INPUTS
-    const activeRow = pagesRef.current[currentPageIndex]?.[selectedIdx];
+  const fetchPageTSV = useCallback(async (cursor, signal, targetPageIndex, targetSelectedIdx) => {
+    const activeRow = pagesRef.current[targetPageIndex]?.[targetSelectedIdx];
     const targetChr = activeRow?.Chrom || chr;
     const targetStart = activeRow?.Start ?? start;
     const targetEnd = activeRow?.End ?? endPos;
 
-    // OVERVIEW ENDPOINT ROUTING
+    // OVERVIEW ENDPOINT ROUTING (only when we already have the locus row coordinates)
     if (viewMode === "overview" && activeRow && targetChr && targetStart !== "" && targetEnd !== "") {
       const formData = new FormData();
-      
-      // Attach browser files so backend can seed cache on initial load if needed
-      if (vcfFile) formData.append("vcf", vcfFile);
-      if (tbiFile) formData.append("tbi", tbiFile);
+
+      if (vcfFile?.isLocal) {
+        formData.append("vcf_path", vcfFile.name);
+        formData.append("tbi_path", tbiFile.name);
+      } else if (initialState?.sessionId) {
+        formData.append("session_id", initialState.sessionId);
+      } else {
+        if (vcfFile) formData.append("vcf", vcfFile);
+        if (tbiFile) formData.append("tbi", tbiFile);
+      }
 
       formData.append("chr", targetChr);
       formData.append("start", targetStart);
@@ -205,10 +221,10 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
       if (customCutoffs.interMax !== null) formData.append("inter_max", customCutoffs.interMax);
       if (customCutoffs.pathMin !== null) formData.append("path_min", customCutoffs.pathMin);
 
-      const res = await fetch("/api/vcf-overview-summary", { 
-        method: "POST", 
-        body: formData, 
-        signal 
+      const res = await fetch("/api/vcf-overview-summary", {
+        method: "POST",
+        body: formData,
+        signal
       });
 
       if (!res.ok) {
@@ -220,10 +236,17 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
       return { overviewJson, nextCursor: null };
     }
 
-    // DECOMPOSITION / METHYLATION ENDPOINT
+    // DECOMPOSITION / METHYLATION / NEW PAGE CURSOR ENDPOINT
     const formData = new FormData();
-    formData.append("vcf", vcfFile);
-    formData.append("tbi", tbiFile);
+    if (vcfFile?.isLocal) {
+        formData.append("vcf_path", vcfFile.name);
+        formData.append("tbi_path", tbiFile.name);
+      } else if (initialState?.sessionId) {
+        formData.append("session_id", initialState.sessionId);
+      } else {
+        if (vcfFile) formData.append("vcf", vcfFile);
+        if (tbiFile) formData.append("tbi", tbiFile);
+      }
     formData.append("page_size", pageSize);
 
     if (customCutoffs.benignMax !== null) formData.append("benign_max", customCutoffs.benignMax);
@@ -252,33 +275,33 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
     const text = await res.text();
     const nextCursor = res.headers.get("X-Next-Cursor");
     return { text, nextCursor };
-  }, [vcfFile, tbiFile, chr, start, endPos, pageSize, viewMode, customCutoffs, paginatedStr, selectedSamplesStr,
-    pages, currentPageIndex, selectedIdx
-  ]);
+  }, [vcfFile, tbiFile, chr, start, endPos, pageSize, viewMode, customCutoffs, paginatedIndices]);
 
   // THE DATA EFFECT (The "Engine")
   useEffect(() => {
     if (!vcfFile || !tbiFile) return;
-    //console.log(`[DEBUG] ViewMode: ${viewMode} | Endpoint: ${viewMode === "overview" ? "/api/vcf-overview-summary" : "/vcf-to-tsv-cursor"}`);
-    //console.log(`[DEBUG] Requesting Locus: ${chr}:${start}-${endPos}`);
-    const controller = new AbortController();
+
+    if (initialState?.tsvText && !hydratedInitialTsvRef.current && pages.length === 0) {
+      return;
+    }
 
     const currentSamplesStr = JSON.stringify(selectedSampleIndices);
     const isSampleChange = currentSamplesStr !== lastSamplesRef.current;
-    const isInitialLoad = pages.length === 0;
+    const isInitialLoad = pages.length === 0 && !initialState?.tsvText;
     const isPageMissing = !pages[currentPageIndex];
     const isFilterReset = filterTrigger > 0;
 
-    const targetIndices = viewMode === "overview" ? selectedSampleIndices : paginatedIndices;
     const activeRow = pages[currentPageIndex]?.[selectedIdx];
-    const isOverviewMissing = viewMode === "overview" && activeRow && !activeRow.overviewLoaded;
-    const isDataMissingForCurrentSamples = targetIndices.some(idx => {
-      const name = availableSamples[idx];
-      const sampleObj = activeRow?.samples?.[name];
-      if (!sampleObj) return true;
-      if (viewMode !== "overview" && !Array.isArray(sampleObj.parsedDecomp)) return true;
-      return false;
-    });
+    const isOverviewMissing = viewMode === "overview" && Boolean(activeRow) && !activeRow.overviewLoaded;
+
+    const isDataMissingForCurrentSamples =
+      viewMode !== "overview" &&
+      Boolean(activeRow) &&
+      paginatedIndices.some(idx => {
+        const name = availableSamples[idx];
+        const sampleObj = activeRow?.samples?.[name];
+        return !sampleObj || !Array.isArray(sampleObj.parsedDecomp);
+      });
 
     const shouldFetch =
       isInitialLoad ||
@@ -287,13 +310,20 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
       isPageMissing ||
       isOverviewMissing ||
       isDataMissingForCurrentSamples;
-    lastSamplesRef.current = currentSamplesStr;
-    lastPageRef.current = currentPage;
 
     if (!shouldFetch) return;
 
+    const requestKey = `${viewMode}|${currentPageIndex}|${selectedIdx}|${activeRow?.Chrom || chr}:${activeRow?.Start ?? start}-${activeRow?.End ?? endPos}|${viewMode === "overview" ? "all" : paginatedStr}|${filterTrigger}`;
+    if (inFlightKeyRef.current === requestKey) return;
+    if (viewMode === "overview" && completedOverviewKeysRef.current.has(requestKey)) return;
+
+    const controller = new AbortController();
+    inFlightKeyRef.current = requestKey;
+    lastSamplesRef.current = currentSamplesStr;
+
     let isMounted = true;
-    if (filterTrigger > 0) {
+    const activeFilterReset = filterTrigger > 0;
+    if (activeFilterReset) {
       setPages([]);
       setCursorHistory([null]);
       setFilterTrigger(0);
@@ -302,18 +332,23 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
     (async () => {
       setLoading(true);
       try {
-        const currentCursor = cursorHistory[currentPageIndex];
+        const currentCursor = activeFilterReset ? null : cursorHistory[currentPageIndex];
         if (currentPageIndex > 0 && currentCursor === undefined) {
           setLoading(false);
           return;
         }
 
-        const { text, overviewJson, nextCursor } = await fetchPageTSV(currentCursor, controller.signal);
-        
+        const { text, overviewJson, nextCursor } = await fetchPageTSV(
+          currentCursor,
+          controller.signal,
+          currentPageIndex,
+          selectedIdx
+        );
         if (!isMounted) return;
 
-       // OVERVIEW TAB JSON HANDLING
+        // OVERVIEW TAB JSON HANDLING
         if (overviewJson) {
+          completedOverviewKeysRef.current.add(requestKey);
           setPages(prevPages => {
             const newPages = [...prevPages];
             if (!newPages[currentPageIndex]) newPages[currentPageIndex] = [];
@@ -331,6 +366,10 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
             newPages[currentPageIndex][selectedIdx] = {
               ...existingRow,
               ...overviewJson,
+              // Preserve original row coordinates so navigation never loses locus identity
+              Chrom: existingRow.Chrom || overviewJson.Chrom,
+              Start: existingRow.Start ?? overviewJson.Start,
+              End: existingRow.End ?? overviewJson.End,
               samples: mergedSamples,
               overviewLoaded: true
             };
@@ -350,7 +389,7 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
             newPages[currentPageIndex] = [];
             return newPages;
           });
-          
+
           setCursorHistory(prev => {
             const next = [...prev];
             next[currentPageIndex + 1] = nextCursor;
@@ -358,84 +397,80 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
           });
 
           setLoading(false);
-          return; 
+          return;
         }
 
-        if (parsed.length > 0) {
-          setAvailableSamples(prev => {
-            const newNames = [];
-            parsed.forEach(locus => {
-              if (locus.samples) {
-                Object.values(locus.samples).forEach(s => {
-                  if (s.SampleID && s.SampleID !== "NA") newNames.push(s.SampleID);
-                });
-              }
-            });
-            return Array.from(new Set([...prev, ...newNames]));
-          });
-
-          // LOOP-SAFE SAMPLE INDICES INITIALIZATION
-          setSelectedSampleIndices(prev => {
-            if (prev.length === 1 && prev[0] === 0) {
-              const allNames = Array.from(new Set(parsed.flatMap(locus => 
-                Object.values(locus.samples || {}).map(s => s.SampleID).filter(s => s && s !== "NA")
-              )));
-              if (allNames.length > 1) return allNames.map((_, i) => i).slice(0, 10);
+        setAvailableSamples(prev => {
+          const newNames = [];
+          parsed.forEach(locus => {
+            if (locus.samples) {
+              Object.values(locus.samples).forEach(s => {
+                if (s.SampleID && s.SampleID !== "NA") newNames.push(s.SampleID);
+              });
             }
-            return prev;
+          });
+          return Array.from(new Set([...prev, ...newNames]));
+        });
+
+        setPages(prevPages => {
+          const newPages = activeFilterReset && currentPageIndex === 0 ? [] : [...prevPages];
+          if (!newPages[currentPageIndex]) newPages[currentPageIndex] = [];
+
+          const pageMap = new Map();
+          newPages[currentPageIndex].forEach((r, i) => {
+            if (r) pageMap.set(`${r.Chrom}_${r.Start}_${r.End}`, i);
           });
 
-          setPages(prevPages => {
-            const newPages = isFilterReset && currentPageIndex === 0 ? [] : [...prevPages];
-            if (!newPages[currentPageIndex]) newPages[currentPageIndex] = [];
+          parsed.forEach(newRow => {
+            if (!newRow || newRow.Chrom === "Chrom") return;
 
-            const pageMap = new Map();
-            newPages[currentPageIndex].forEach((r, i) => {
-              if (r) pageMap.set(`${r.Chrom}_${r.Start}_${r.End}`, i);
-            });
+            const locusKey = `${newRow.Chrom}_${newRow.Start}_${newRow.End}`;
 
-            parsed.forEach(newRow => {
-              if (!newRow || newRow.Chrom === "Chrom") return;
-
-              const locusKey = `${newRow.Chrom}_${newRow.Start}_${newRow.End}`;
-              
-              if (pageMap.has(locusKey)) {
-                const existingIdx = pageMap.get(locusKey);
-                newPages[currentPageIndex][existingIdx] = {
-                  ...newPages[currentPageIndex][existingIdx],
-                  samples: {
-                    ...newPages[currentPageIndex][existingIdx].samples,
-                    ...newRow.samples
-                  }
-                };
-              } else {
-                newPages[currentPageIndex].push(newRow);
-                pageMap.set(locusKey, newPages[currentPageIndex].length - 1);
-              }
-            });
-            return newPages;
+            if (pageMap.has(locusKey)) {
+              const existingIdx = pageMap.get(locusKey);
+              newPages[currentPageIndex][existingIdx] = {
+                ...newPages[currentPageIndex][existingIdx],
+                samples: {
+                  ...newPages[currentPageIndex][existingIdx].samples,
+                  ...newRow.samples
+                }
+              };
+            } else {
+              newPages[currentPageIndex].push(newRow);
+              pageMap.set(locusKey, newPages[currentPageIndex].length - 1);
+            }
           });
+          return newPages;
+        });
 
-          setCursorHistory(prev => {
-            const next = [...prev];
-            next[currentPageIndex + 1] = nextCursor;
-            return next;
-          });
-        }
+        setCursorHistory(prev => {
+          const next = [...prev];
+          next[currentPageIndex + 1] = nextCursor;
+          return next;
+        });
       } catch (err) {
         if (err.name !== "AbortError" && isMounted) {
           setError(err.message);
         }
       } finally {
+        if (inFlightKeyRef.current === requestKey) {
+          inFlightKeyRef.current = null;
+        }
         if (isMounted) setLoading(false);
       }
     })();
 
-    return () => { 
+    return () => {
       isMounted = false;
+      inFlightKeyRef.current = null;
       controller.abort();
     };
-  }, [filterTrigger, selectedSampleIndices, vcfFile, tbiFile, currentPageIndex, selectedIdx, chr, start, endPos, currentPage, pages, viewMode]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    filterTrigger, selectedSampleIndices, paginatedStr, vcfFile, tbiFile,
+    currentPageIndex, selectedIdx, chr, start, endPos, pages.length,
+    viewMode
+  ]);
 
   const goNext = () => {
     const currentRows = pages[currentPageIndex] || [];
@@ -464,17 +499,22 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
     }
   };
 
+  const hasNext =
+    selectedIdx < (pages[currentPageIndex]?.length || 0) - 1 ||
+    Boolean(cursorHistory[currentPageIndex + 1]);
+
   return {
-    loading, error, pages, currentPageIndex, selectedIdx, setCurrentPageIndex,
+    loading, error, pages, currentPageIndex, selectedIdx, setCurrentPageIndex, hasNext,
     chr, setChr, start, setStart, endPos, setEndPos, availableChroms,
-    setSelectedIdx, 
+    setSelectedIdx,
     applyRegionFilter: () => {
       setError(null);
-      setPages([]); 
+      completedOverviewKeysRef.current.clear();
+      setPages([]);
       setCursorHistory([null]);
       setCurrentPageIndex(0);
       setSelectedIdx(0);
-      setFilterTrigger(p => p + 1); 
+      setFilterTrigger(p => p + 1);
     },
     goNext, goPrev, methThreshold,
     refGenome,
@@ -494,7 +534,8 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
           prev.pathMin === newCutoffs.pathMin;
 
         if (isSame) return prev;
-        
+
+        completedOverviewKeysRef.current.clear();
         setFilterTrigger((p) => p + 1);
         return newCutoffs;
       });
@@ -510,7 +551,8 @@ export function useVisuaMiTRaLogic(vcfFile, tbiFile, initialState, viewMode = "d
         ) {
           return prev;
         }
-        
+
+        completedOverviewKeysRef.current.clear();
         setFilterTrigger((p) => p + 1);
         return { benignMax: null, interMin: null, interMax: null, pathMin: null };
       });
