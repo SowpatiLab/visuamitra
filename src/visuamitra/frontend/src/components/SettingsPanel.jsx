@@ -89,8 +89,8 @@ export default function SettingsPanel({ settings, onChange, onClose }) {
     <div
       style={{
         position: "absolute",
-        top: "9.23em",
-        right: "6.15em",
+        top: "calc(100% + 0.5em)",
+        left: 0,
         padding: "1.0769em",
         border: isDark ? "0.0769em solid #444" : "0.0769em solid #ccc",
         borderRadius: "0.6154em",

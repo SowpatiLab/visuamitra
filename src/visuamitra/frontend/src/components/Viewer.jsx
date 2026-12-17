@@ -275,10 +275,6 @@ export default function Viewer() {
       color: settings.theme === "dark" ? "#eee" : "#000", 
       padding: "1.875em 0"
     }}>
-      
-      {showSettings && (
-        <SettingsPanel settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} />
-      )}
 
       <HeaderSection 
         chr={chr} setChr={setChr} start={start} setStart={setStart} endPos={endPos} setEndPos={setEndPos}
@@ -318,7 +314,16 @@ export default function Viewer() {
               count += pageLen;
             }
           }} 
-          onOpenSettings={() => setShowSettings(true)}
+          onOpenSettings={() => setShowSettings((prev) => !prev)}
+          settingsPanel={
+            showSettings && (
+              <SettingsPanel
+                settings={settings}
+                onChange={setSettings}
+                onClose={() => setShowSettings(false)}
+              />
+            )
+          }
         />
 
         {viewMode !== "overview" && totalPages > 1 && (

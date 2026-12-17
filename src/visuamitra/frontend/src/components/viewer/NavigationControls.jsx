@@ -10,6 +10,7 @@ export default function NavigationControls({
   selectedIdx,
   onSelect,
   onOpenSettings,
+  settingsPanel,
   baseFontSize = 13,
   theme = "light"
 }) {
@@ -77,12 +78,15 @@ export default function NavigationControls({
       </div>
 
       {/* Right: View / Settings */}
-      <button
-        onClick={onOpenSettings}
-        style={{ ...settingsBtnStyle, fontSize: `${baseFontSize}px` }}
-      >
-        ⚙ View
-      </button>
+      <div style={{ position: "relative", marginLeft: "1.25em", display: "inline-block" }}>
+        <button
+          onClick={onOpenSettings}
+          style={{ ...settingsBtnStyle, marginLeft: 0, fontSize: `${baseFontSize}px` }}
+        >
+          ⚙ View
+        </button>
+        {settingsPanel}
+      </div>
     </div>
   );
 }

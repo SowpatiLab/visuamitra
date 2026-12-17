@@ -237,7 +237,7 @@ export default function OverviewWaterfallPlot({
           </div>
         </div>
 
-        {/* LEGIBLE ALLELE LEGEND */}
+        {/* LEGIBLE ALLELE LEGEND 
         <div
           style={{
             display: "flex",
@@ -275,7 +275,7 @@ export default function OverviewWaterfallPlot({
             </div>
           ))}
           
-        </div>
+        </div>*/}
       </div>
 
       {/* WATERFALL BAR CHART SVG */}
