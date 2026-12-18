@@ -30,7 +30,8 @@ export default function OverviewTooltip({
           display: "flex",
           flexDirection: "column",
           gap: "0.3em",
-          minWidth: "180px"
+          minWidth: "180px",
+          maxWidth: "320px"
         }}
         {...getFloatingProps()}
       >
@@ -70,9 +71,11 @@ export default function OverviewTooltip({
         {Object.keys(activePt.metadata || {}).length > 0 && selectedCategory === "AlleleType" && (
           <div style={{ borderTop: "1px dashed rgba(255,255,255,0.15)", paddingTop: "0.3em", marginTop: "0.2em", display: "flex", flexDirection: "column", gap: "0.15em" }}>
             {Object.entries(activePt.metadata).map(([k, v]) => (
-              <div key={k} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.95em" }}>
-                <span style={{ color: "#94a3b8" }}>{k}:</span>
-                <span>{v}</span>
+              <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: "0.75em", fontSize: "0.95em" }}>
+                <span style={{ color: "#94a3b8", flexShrink: 0 }}>{k}:</span>
+                <span style={{ textAlign: "right", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={v}>
+                  {v}
+                </span>
               </div>
             ))}
           </div>

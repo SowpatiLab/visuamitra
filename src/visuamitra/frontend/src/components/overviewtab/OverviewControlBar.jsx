@@ -79,7 +79,7 @@ export default function OverviewControlBar({
               padding: "0.45em 0.85em",
               background: "#328547",
               color: "#ffffff",
-              border: "#328547",
+              border: "0.0625em solid #328547",
               borderRadius: "0.375em",
               cursor: "pointer",
               fontWeight: "600",

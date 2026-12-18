@@ -1,7 +1,7 @@
 // Known categorical color palettes
 export const KNOWN_PALETTES = {
   Gender: { Male: "#1f77b4", Female: "#e377c2", Unknown: "#9467bd", M: "#1f77b4", F: "#e377c2" },
-  Sex: { Male: "#1f77b4", Female: "#e377c2", 1: "#1f77b4", 2: "#e377c2", M: "#1f77b4", F: "#e377c2" },
+  Sex: { Male: "#1f77b4", Female: "#e377c2", 1: "#1f77b4", 2: "#e377c2", M: "#1f77b4", F: "#e377c2", XY: "#1f77b4", XX: "#e377c2" },
   Population: { EUR: "#2ca02c", AFR: "#ff7f0e", EAS: "#d62728", SAS: "#9467bd", AMR: "#8c564b" }
 };
 
