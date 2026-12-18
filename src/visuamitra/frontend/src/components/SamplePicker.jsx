@@ -4,7 +4,8 @@ export default function SamplePicker({
   availableSamples = [], 
   selectedIndices = [], 
   onSelectionChange,
-  baseFontSize = 13 
+  baseFontSize = 13,
+  label = "Samples",
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState(""); 
@@ -166,14 +167,14 @@ export default function SamplePicker({
 
   return (
     <div className="sample-picker-wrapper" ref={dropdownRef} style={inlineStyles.wrapper}>
-      <label style={inlineStyles.label}>Samples:</label>
+      <label style={inlineStyles.label}>{label}:</label>
       
       <div style={inlineStyles.container}>
         <div onClick={() => setIsOpen(!isOpen)} style={inlineStyles.trigger}>
           <span style={inlineStyles.triggerText}>
             {selectedIndices.length === 0 
-              ? "Select Samples..." 
-              : `(${selectedIndices.length}) samples selected`}
+              ? `Select ${label}...` 
+              : `(${selectedIndices.length}) ${label} selected`}
           </span>
           <span style={{ fontSize: arrowFontSizeEm, color: '#666', marginLeft: '0.375em' }}>
             {isOpen ? '▲' : '▼'}

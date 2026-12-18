@@ -2,6 +2,9 @@ import React, { useMemo, useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import favicon from '../assets/favicon.png';
 import { validateSelectedFiles, validateSubmission } from "../utils/fileValidation";
+import { parseReadWiseTSV } from "./readwise/utils/parseReadWiseTSV";
+import { indexReadWiseTSV } from "./readwise/utils/parseReadWiseTSV";
+import { setReadWiseSession } from "./readwise/utils/readWiseStore";
 
 export default function VCFUploadPanel({ onLoad }) {
   const [searchParams] = useSearchParams();
@@ -21,6 +24,9 @@ export default function VCFUploadPanel({ onLoad }) {
   const [selectedSamples, setSelectedSamples] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [sessionId, setSessionId] = useState(null);
+
+  const [inputMode, setInputMode] = useState("vcf"); // "vcf" | "readwise"
+  const [tsvFile, setTsvFile] = useState(null);
 
   const metaAbortRef = useRef(null);
 
@@ -160,6 +166,31 @@ export default function VCFUploadPanel({ onLoad }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setError("");
+
+    if (inputMode === "readwise") {
+      if (!tsvFile) {
+        setError("Please upload a Read-wise TSV file (.tsv).");
+        return;
+      }
+      setLoading(true);
+      try {
+        const { header, lociIndex } = await indexReadWiseTSV(tsvFile);
+        if (!lociIndex.length) {
+          setError("No valid read records found in the TSV file.");
+          return;
+        }
+        setReadWiseSession({ file: tsvFile, fileName: tsvFile.name, header, lociIndex });
+        navigate("/read-viewer");
+      } catch (err) {
+        setError("Failed to index TSV: " + err.message);
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    e.preventDefault();
     if (metaLoading) return;
     setError("");
 
@@ -255,119 +286,182 @@ export default function VCFUploadPanel({ onLoad }) {
         <h2 style={styles.title}>
           <img src={favicon} alt="Logo" style={styles.logoImageStyle} />
         </h2>
+        {!isCLI && (
+          <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem", justifyContent: "center" }}>
+            <button
+              type="button"
+              onClick={() => { setInputMode("vcf"); setError(""); }}
+              style={{
+                padding: "0.4rem 1rem",
+                borderRadius: "0.375rem",
+                border: "1px solid #328547",
+                background: inputMode === "vcf" ? "#328547" : "#fff",
+                color: inputMode === "vcf" ? "#fff" : "#328547",
+                fontWeight: 600,
+                cursor: "pointer"
+              }}
+            >
+              VCF Mode
+            </button>
+            <button
+              type="button"
+              onClick={() => { setInputMode("readwise"); setError(""); }}
+              style={{
+                padding: "0.4rem 1rem",
+                borderRadius: "0.375rem",
+                border: "1px solid #328547",
+                background: inputMode === "readwise" ? "#328547" : "#fff",
+                color: inputMode === "readwise" ? "#fff" : "#328547",
+                fontWeight: 600,
+                cursor: "pointer"
+              }}
+            >
+              Read-wise Mode (TSV)
+            </button>
+          </div>
+        )}
+
         <p style={styles.subtitle}>
-          {isCLI ? "CLI Mode: Using local system files" : "Please upload compressed VCF file (.vcf.gz) & its TBI file (.vcf.gz.tbi)"}
+          {isCLI
+            ? "CLI Mode: Using local system files"
+            : inputMode === "readwise"
+              ? "Please upload a Read-wise TSV file (.tsv)"
+              : "Please upload compressed VCF file (.vcf.gz) & its TBI file (.vcf.gz.tbi)"}
         </p>
 
-        {!isCLI && (
-          <input
-            type="file"
-            accept=".vcf, .vcf.gz, .gz, .tbi, application/gzip, application/x-gzip"
-            multiple
-            onChange={handleFileChange}
-            style={styles.fileInput}
-          />
-        )}
-
-        {vcfFile && (
-          <div style={styles.status}>
-            <div>🧬 VCF: {vcfFile.name}</div>
-            <div>
-              📄 TBI:{" "}
-              {tbiFile ? (
-                <span style={{ color: "green" }}>found</span>
-              ) : (
-                <span style={{ color: "red" }}>missing</span>
-              )}
-            </div>
-          </div>
-        )}
-
-        {metaLoading && (
-          <div style={{ fontSize: "0.85rem", color: "#555", marginBottom: "0.75rem" }}>
-            Reading VCF header & samples…
-          </div>
-        )}
-
-        {error && <div style={styles.error}>{error}</div>}
-
-        <div style={styles.row}>
-          <input
-            placeholder="Chromosome (chr1)"
-            value={chr}
-            onChange={(e) => setChr(e.target.value)}
-            style={styles.rowInput}
-          />
-          <input
-            type="number"
-            placeholder="Start"
-            value={start}
-            onChange={(e) => setStart(e.target.value)}
-            style={styles.rowInput}
-          />
-          <input
-            type="number"
-            placeholder="End"
-            value={end}
-            onChange={(e) => setEnd(e.target.value)}
-            style={styles.rowInput}
-          />
-        </div>
-
-        {availableSamples.length > 0 && (
-          <div style={{ marginBottom: "1rem" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.375rem" }}>
-              <label style={{ fontSize: "0.875rem", fontWeight: "600", color: "#333" }}>
-                Samples ({selectedSamples.length} selected)
-              </label>
-              <div style={{ display: "flex", gap: "0.75rem" }}>
-                <button type="button" onClick={selectFiltered} style={styles.linkBtn}>
-                  {searchTerm ? 'Add Filtered' : 'Select All'}
-                </button>
-                {searchTerm && (
-                  <button type="button" onClick={clearFiltered} style={styles.linkBtn}>
-                    Clear Filtered
-                  </button>
-                )}
-                <button type="button" onClick={() => setSelectedSamples([])} style={{ ...styles.linkBtn, color: '#888' }}>
-                  Clear All
-                </button>
-              </div>
-            </div>
-
+        {inputMode === "readwise" ? (
+          <>
             <input
-              placeholder="Search samples..."
-              style={styles.searchInput}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              type="file"
+              accept=".tsv, .txt"
+              onChange={(e) => {
+                setTsvFile(e.target.files?.[0] || null);
+                setError("");
+              }}
+              style={styles.fileInput}
             />
 
-            <div style={styles.sampleBox}>
-              {filteredSamples.map((name) => (
-                <label key={name} style={styles.sampleLabel}>
-                  <input
-                    type="checkbox"
-                    checked={selectedSamples.includes(name)}
-                    onChange={(e) => {
-                      const newSelection = e.target.checked
-                        ? [...selectedSamples, name]
-                        : selectedSamples.filter(s => s !== name);
-                      setSelectedSamples(newSelection);
-                    }}
-                  />
-                  {name}
-                </label>
-              ))}
+            {tsvFile && (
+              <div style={styles.status}>
+                <div>📄 TSV: {tsvFile.name}</div>
+              </div>
+            )}
+
+            {error && <div style={styles.error}>{error}</div>}
+          </>
+        ) : (
+          <>
+            {!isCLI && (
+              <input
+                type="file"
+                accept=".vcf, .vcf.gz, .gz, .tbi, application/gzip, application/x-gzip"
+                multiple
+                onChange={handleFileChange}
+                style={styles.fileInput}
+              />
+            )}
+
+            {vcfFile && (
+              <div style={styles.status}>
+                <div>🧬 VCF: {vcfFile.name}</div>
+                <div>
+                  📄 TBI:{" "}
+                  {tbiFile ? (
+                    <span style={{ color: "green" }}>found</span>
+                  ) : (
+                    <span style={{ color: "red" }}>missing</span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {metaLoading && (
+              <div style={{ fontSize: "0.85rem", color: "#555", marginBottom: "0.75rem" }}>
+                Reading VCF header & samples…
+              </div>
+            )}
+
+            {error && <div style={styles.error}>{error}</div>}
+
+            <div style={styles.row}>
+              <input
+                placeholder="Chromosome (chr1)"
+                value={chr}
+                onChange={(e) => setChr(e.target.value)}
+                style={styles.rowInput}
+              />
+              <input
+                type="number"
+                placeholder="Start"
+                value={start}
+                onChange={(e) => setStart(e.target.value)}
+                style={styles.rowInput}
+              />
+              <input
+                type="number"
+                placeholder="End"
+                value={end}
+                onChange={(e) => setEnd(e.target.value)}
+                style={styles.rowInput}
+              />
             </div>
-          </div>
+
+            {availableSamples.length > 0 && (
+              <div style={{ marginBottom: "1rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.375rem" }}>
+                  <label style={{ fontSize: "0.875rem", fontWeight: "600", color: "#333" }}>
+                    Samples ({selectedSamples.length} selected)
+                  </label>
+                  <div style={{ display: "flex", gap: "0.75rem" }}>
+                    <button type="button" onClick={selectFiltered} style={styles.linkBtn}>
+                      {searchTerm ? 'Add Filtered' : 'Select All'}
+                    </button>
+                    {searchTerm && (
+                      <button type="button" onClick={clearFiltered} style={styles.linkBtn}>
+                        Clear Filtered
+                      </button>
+                    )}
+                    <button type="button" onClick={() => setSelectedSamples([])} style={{ ...styles.linkBtn, color: '#888' }}>
+                      Clear All
+                    </button>
+                  </div>
+                </div>
+
+                <input
+                  placeholder="Search samples..."
+                  style={styles.searchInput}
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                />
+
+                <div style={styles.sampleBox}>
+                  {filteredSamples.map((name) => (
+                    <label key={name} style={styles.sampleLabel}>
+                      <input
+                        type="checkbox"
+                        checked={selectedSamples.includes(name)}
+                        onChange={(e) => {
+                          const newSelection = e.target.checked
+                            ? [...selectedSamples, name]
+                            : selectedSamples.filter(s => s !== name);
+                          setSelectedSamples(newSelection);
+                        }}
+                      />
+                      {name}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
         )}
 
         <button
           type="submit"
-          disabled={loading || metaLoading}
+          disabled={loading || (inputMode === "vcf" && metaLoading)}
           style={styles.button}
         >
-          {metaLoading ? "Loading samples…" : loading ? "Processing…" : "Load & Visualize"}
+          {inputMode === "vcf" && metaLoading ? "Loading samples…" : loading ? "Processing…" : "Load & Visualize"}
         </button>
       </form>
     </div>
