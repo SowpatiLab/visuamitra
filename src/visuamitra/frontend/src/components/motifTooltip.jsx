@@ -1,46 +1,64 @@
 import React, { useState } from "react";
 
-export default function Tooltip({ text, children }) {
-  const [visible, setVisible] = useState(false);
-  const [pos, setPos] = useState({ x: 0, y: 0 });
+export default function Tooltip({ text, subtitle, footer, children }) {
+  const [coords, setCoords] = useState(null);
 
   const handleMouseMove = (e) => {
-    setPos({
-      x: e.clientX + 12,
-      y: e.clientY + 12
-    });
+    setCoords({ x: e.clientX, y: e.clientY });
+  };
+
+  const handleMouseLeave = () => {
+    setCoords(null);
   };
 
   return (
     <span
-      style={{ position: "relative" }}
-      onMouseEnter={() => setVisible(true)}
-      onMouseLeave={() => setVisible(false)}
       onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      style={{ display: "inline-block" }}
     >
       {children}
 
-      {visible && (
+      {coords && (text || subtitle || footer) && (
         <div
           style={{
             position: "fixed",
-            left: pos.x,
-            top: pos.y,
-            background: "#1f2937",
+            left: coords.x + 12,
+            top: coords.y + 12,
+            background: "rgba(17, 24, 39, 0.94)",
             color: "#fff",
-            padding: "0.5em 0.75em",        // 8px 12px
-            borderRadius: "0.375em",        // 6px
-            fontSize: "0.75rem",            // 12px
-            maxWidth: "15.625rem",          // 250px
-            whiteSpace: "normal",           // Allows text to wrap
-            wordBreak: "break-all",         // Forces long DNA strings to break
-            lineHeight: "1.5",              // Readability across multiple lines
+            padding: "7px 11px",
+            borderRadius: "6px",
+            fontSize: "12px",
+            lineHeight: "1.45",
+            fontFamily: "inherit",
             pointerEvents: "none",
             zIndex: 9999,
-            boxShadow: "0 0.25em 0.75em rgba(0, 0, 0, 0.3)" // 0 4px 12px
+            maxWidth: "360px",
+            wordBreak: "break-all",
+            boxShadow: "0 4px 12px rgba(0,0,0,0.22)"
           }}
         >
-          {text}
+          {text && (
+            <div
+              style={{
+                fontWeight: "700",
+                borderBottom: subtitle || footer ? "1px solid rgba(255,255,255,0.2)" : "none",
+                paddingBottom: subtitle || footer ? "3px" : 0,
+                marginBottom: subtitle || footer ? "3px" : 0
+              }}
+            >
+              {text}
+            </div>
+          )}
+
+          {subtitle && <div>{subtitle}</div>}
+
+          {footer && (
+            <div style={{ fontSize: "11px", color: "#cbd5e1", marginTop: "4px" }}>
+              {footer}
+            </div>
+          )}
         </div>
       )}
     </span>

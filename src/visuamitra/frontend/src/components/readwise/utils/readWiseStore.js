@@ -16,3 +16,4 @@ export function getReadWiseSession() {
 export function clearReadWiseSession() {
   session = { file: null, fileName: "", header: [], lociIndex: [] };
 }
+

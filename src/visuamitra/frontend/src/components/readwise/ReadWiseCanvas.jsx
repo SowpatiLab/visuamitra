@@ -335,6 +335,7 @@ export default function ReadWiseCanvas({
                             read,
                             pos: posNum,
                             lvl,
+                            meanMeth: meanMethArr[0],
                             x: e.clientX,
                             y: e.clientY
                           });
@@ -429,25 +430,22 @@ export default function ReadWiseCanvas({
         </text>
 
         {/* RIGHT SIDEBAR(S) LEGEND */}
-        <g transform={`translate(${PLOT_LEFT + plotWidth + 16}, ${Math.max(TOP_MARGIN, TOP_MARGIN + plotHeight - 130)})`}>
-          <rect x={0} y={0} width={126} height={122} rx={4} fill="#fff" stroke="#999" strokeWidth="1" />
-          <text x={63} y={16} textAnchor="middle" fontSize={baseFontSize - 3} fontWeight="700" fill="#111">
-            Sidebar(s)
-          </text>
+        <g transform={`translate(${PLOT_LEFT + plotWidth + 16}, ${Math.max(TOP_MARGIN, TOP_MARGIN + plotHeight - 150)})`}>
+          <rect x={0} y={0} width={140} height={140} rx={4} fill="#fff" stroke="#999" strokeWidth="1" />
 
-          <text x={10} y={32} fontSize={baseFontSize - 4} fontWeight="600" fill="#333">Strand</text>
-          <rect x={10} y={38} width={14} height={8} fill={STRAND_COLORS["+"]} />
-          <text x={30} y={45} fontSize={baseFontSize - 4} fill="#111">Positive (+)</text>
-          <rect x={10} y={50} width={14} height={8} fill={STRAND_COLORS["-"]} />
-          <text x={30} y={57} fontSize={baseFontSize - 4} fill="#111">Negative (-)</text>
+          <text x={12} y={22} fontSize={baseFontSize - 1} fontWeight="700" fill="#111">Strand</text>
+          <rect x={12} y={31} width={14} height={9} fill={STRAND_COLORS["+"]} />
+          <text x={32} y={40} fontSize={baseFontSize - 1} fill="#111">Positive (+)</text>
+          <rect x={12} y={47} width={14} height={9} fill={STRAND_COLORS["-"]} />
+          <text x={32} y={56} fontSize={baseFontSize - 1} fill="#111">Negative (−)</text>
 
-          <text x={10} y={73} fontSize={baseFontSize - 4} fontWeight="600" fill="#333">Haplotype</text>
-          <rect x={10} y={79} width={14} height={8} fill={HAPLOTYPE_COLORS.H1} />
-          <text x={30} y={86} fontSize={baseFontSize - 4} fill="#111">Haplotype 1</text>
-          <rect x={10} y={91} width={14} height={8} fill={HAPLOTYPE_COLORS.H2} />
-          <text x={30} y={98} fontSize={baseFontSize - 4} fill="#111">Haplotype 2</text>
-          <rect x={10} y={103} width={14} height={8} fill={HAPLOTYPE_COLORS.UNKNOWN} />
-          <text x={30} y={110} fontSize={baseFontSize - 4} fill="#111">Unknown</text>
+          <text x={12} y={80} fontSize={baseFontSize - 1} fontWeight="700" fill="#111">Haplotype</text>
+          <rect x={12} y={89} width={14} height={9} fill={HAPLOTYPE_COLORS.H1} />
+          <text x={32} y={98} fontSize={baseFontSize - 1} fill="#111">Haplotype 1</text>
+          <rect x={12} y={105} width={14} height={9} fill={HAPLOTYPE_COLORS.H2} />
+          <text x={32} y={114} fontSize={baseFontSize - 1} fill="#111">Haplotype 2</text>
+          <rect x={12} y={121} width={14} height={9} fill={HAPLOTYPE_COLORS.UNKNOWN} />
+          <text x={32} y={130} fontSize={baseFontSize - 1} fill="#111">Unknown</text>
         </g>
       </svg>
 
@@ -479,16 +477,20 @@ export default function ReadWiseCanvas({
           ) : (
             <>
               <div style={{ fontWeight: "700", borderBottom: "1px solid rgba(255,255,255,0.2)", paddingBottom: "2px", marginBottom: "3px" }}>
-                CpG at {hoverInfo.pos} bp
+                CpG Methylation:{" "}
+                {hoverInfo.lvl === -1
+                  ? "Ambiguous"
+                  : hoverInfo.lvl === -2
+                    ? "N/A"
+                    : `${hoverInfo.lvl.toFixed(1)}%`}{" "}
+                (at {hoverInfo.pos} bp)
               </div>
               <div>
-                Methylation:{" "}
+                Read Mean Methylation:{" "}
                 <strong>
-                  {hoverInfo.lvl === -1
-                    ? "Ambiguous"
-                    : hoverInfo.lvl === -2
-                      ? "N/A"
-                      : `${hoverInfo.lvl.toFixed(1)}%`}
+                  {typeof hoverInfo.meanMeth === "number" && Number.isFinite(hoverInfo.meanMeth)
+                    ? hoverInfo.meanMeth.toFixed(2)
+                    : "N/A"}
                 </strong>
               </div>
             </>

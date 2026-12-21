@@ -82,8 +82,13 @@ export default function DownloadManager({
       const rawSvgWidth = parseFloat(svgElement.getAttribute("width")) || svgElement.viewBox.baseVal.width || 800;
       const rawSvgHeight = parseFloat(svgElement.getAttribute("height")) || svgElement.viewBox.baseVal.height || 600;
 
+      const rawTitleElement = titleRef?.current || null;
+      const shouldDrawTitle =
+        rawTitleElement &&
+        !(options.includeMetadata && metadataElement && metadataElement.contains(rawTitleElement));
+
       const metaRect = options.includeMetadata && metadataElement ? metadataElement.getBoundingClientRect() : { width: 0, height: 0 };
-      const titleRect = titleRef.current?.getBoundingClientRect() || { width: 0, height: 0 };
+      const titleRect = shouldDrawTitle ? rawTitleElement.getBoundingClientRect() : { width: 0, height: 0 };
       const legendRect = options.includeLegend ? legendRef.current?.getBoundingClientRect() : { width: 0, height: 0 };
 
       const currentFont = window.getComputedStyle(visualizerRef.current).fontFamily;
@@ -145,8 +150,8 @@ export default function DownloadManager({
               currentY += metaRect.height + padding;
           }
 
-          if (titleRef.current) {
-              const titleCanvas = await html2canvas(titleRef.current, { scale: 2, backgroundColor: "#ffffff" });
+          if (shouldDrawTitle) {
+              const titleCanvas = await html2canvas(rawTitleElement, { scale: 2, backgroundColor: "#ffffff" });
               const titleDataUrl = titleCanvas.toDataURL("image/png");
 
               const svgTitleImage = document.createElementNS("http://www.w3.org/2000/svg", "image");
@@ -227,8 +232,8 @@ export default function DownloadManager({
         currentY += metaRect.height + padding;
       }
 
-      if (titleRef.current) {
-        const titleCanvas = await html2canvas(titleRef.current, { scale: scale, backgroundColor: "#ffffff" });
+      if (shouldDrawTitle) {
+        const titleCanvas = await html2canvas(rawTitleElement, { scale: scale, backgroundColor: "#ffffff" });
         ctx.drawImage(titleCanvas, padding, currentY, titleRect.width, titleRect.height);
         currentY += titleRect.height + padding;
       }

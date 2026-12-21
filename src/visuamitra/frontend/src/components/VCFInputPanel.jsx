@@ -180,8 +180,21 @@ export default function VCFUploadPanel({ onLoad }) {
           setError("No valid read records found in the TSV file.");
           return;
         }
-        setReadWiseSession({ file: tsvFile, fileName: tsvFile.name, header, lociIndex });
-        navigate("/read-viewer");
+        const nextSession = {
+          file: tsvFile,
+          fileName: tsvFile.name,
+          header,
+          lociIndex
+        };
+        console.log("Before navigate:", {
+          fileName: nextSession.fileName,
+          headerLen: header.length,
+          lociLen: lociIndex.length
+        });
+        setReadWiseSession(nextSession);
+        navigate("/read-viewer", {
+          state: { file: tsvFile, fileName: tsvFile.name }
+        });
       } catch (err) {
         setError("Failed to index TSV: " + err.message);
       } finally {

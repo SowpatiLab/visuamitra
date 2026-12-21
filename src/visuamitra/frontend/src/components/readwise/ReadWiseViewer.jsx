@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { generateMotifColors, getCanonicalMotif, getMethylationColorFactory, getVisibleColorMap } from "../../utils/colorUtils";
 import NavigationControls from "../viewer/NavigationControls";
 import VisualizerCanvas from "../viewer/VisualizerCanvas";
@@ -10,21 +10,49 @@ import SettingsPanel from "../SettingsPanel";
 import Legend from "../Legend";
 import SamplePicker from "../SamplePicker";
 import DownloadManager from "../DownloadManager";
-import { getReadWiseSession } from "./utils/readWiseStore";
-import { loadLocusFromFile } from "./utils/parseReadWiseTSV";
+import { getReadWiseSession, setReadWiseSession } from "./utils/readWiseStore";
+import { loadLocusFromFile, indexReadWiseTSV } from "./utils/parseReadWiseTSV";
 import ReadWiseCanvas from "./ReadWiseCanvas";
+import Tooltip from "../motifTooltip";
 
-const READS_PER_PAGE = 10;
+const EMPTY_OBJ = {};
+const EMPTY_ARR = [];
 
 export default function ReadWiseViewer() {
   const navigate = useNavigate();
-  const { file, fileName = "Reads TSV", header = [], lociIndex = [] } = getReadWiseSession();
+  const location = useLocation();
+
+  const [session, setSession] = useState(() => {
+    const stored = getReadWiseSession();
+    if (stored?.lociIndex?.length) return stored;
+    return {
+      file: location.state?.file || null,
+      fileName: location.state?.fileName || "Reads TSV",
+      header: [],
+      lociIndex: []
+    };
+  });
+  const [reindexing, setReindexing] = useState(
+    () => !getReadWiseSession()?.lociIndex?.length && Boolean(location.state?.file)
+  );
+
+  const { file, fileName = "Reads TSV", header = [], lociIndex = [] } = session;
   const locusCacheRef = useRef(new Map());
 
-  const [selectedIdx, setSelectedIdx] = useState(0);
+  const locusStorageKey = fileName ? `readwise_locus_${fileName}` : null;
+  const modeStorageKey = fileName ? `readwise_mode_${fileName}` : null;
+
+  const [selectedIdx, setSelectedIdx] = useState(() => {
+    if (!locusStorageKey) return 0;
+    const saved = Number(sessionStorage.getItem(locusStorageKey));
+    return Number.isInteger(saved) && saved >= 0 ? saved : 0;
+  });
   const [activeRow, setActiveRow] = useState(null);
   const [locusLoading, setLocusLoading] = useState(false);
-  const [viewMode, setViewMode] = useState("decomposition");
+  const [viewMode, setViewMode] = useState(() => {
+    if (!modeStorageKey) return "decomposition";
+    return sessionStorage.getItem(modeStorageKey) || "decomposition";
+  });
   const [zoomFactor, setZoomFactor] = useState(1);
   const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState({
@@ -47,10 +75,55 @@ export default function ReadWiseViewer() {
   const titleRef = useRef(null);
 
   const locusMeta = lociIndex[selectedIdx];
-  const row = activeRow || locusMeta || {};
-  const availableReads = useMemo(() => row.readOrder || [], [row]);
+  const row = activeRow || locusMeta || EMPTY_OBJ;
+  const availableReads = row.readOrder || EMPTY_ARR;
 
   const READS_PER_PAGE = 100;
+
+  // Re-index from the persisted File object after a browser refresh
+  useEffect(() => {
+    if (session.lociIndex.length > 0 || !session.file) return;
+    let cancelled = false;
+
+    setReindexing(true);
+    indexReadWiseTSV(session.file)
+      .then(({ header: nextHeader, lociIndex: nextIndex }) => {
+        if (cancelled) return;
+        const restored = {
+          file: session.file,
+          fileName: session.fileName || session.file.name,
+          header: nextHeader,
+          lociIndex: nextIndex
+        };
+        setReadWiseSession(restored);
+        setSession(restored);
+      })
+      .finally(() => {
+        if (!cancelled) setReindexing(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [session.file, session.fileName, session.lociIndex.length]);
+
+  // Persist current locus & view mode for browser refreshes
+  useEffect(() => {
+    if (!locusStorageKey || !lociIndex.length) return;
+    sessionStorage.setItem(locusStorageKey, String(selectedIdx));
+  }, [locusStorageKey, selectedIdx, lociIndex.length]);
+
+  useEffect(() => {
+    if (!modeStorageKey) return;
+    sessionStorage.setItem(modeStorageKey, viewMode);
+  }, [modeStorageKey, viewMode]);
+
+  // Safety clamp in case a new file with the same name has fewer loci
+  useEffect(() => {
+    if (lociIndex.length > 0 && selectedIdx >= lociIndex.length) {
+      setSelectedIdx(0);
+    }
+  }, [lociIndex.length, selectedIdx]);
 
   // Lazy-load the selected locus on demand (cached per session)
   useEffect(() => {
@@ -80,7 +153,10 @@ export default function ReadWiseViewer() {
 
   // Reset selected reads, page, and zoom when switching locus
   useEffect(() => {
-    setSelectedReadIndices(availableReads.map((_, i) => i));
+    setSelectedReadIndices((prev) => {
+      if (prev.length === 0 && availableReads.length === 0) return prev;
+      return availableReads.map((_, i) => i);
+    });
     setCurrentPage(1);
     setZoomFactor(1);
   }, [selectedIdx, availableReads]);
@@ -90,6 +166,63 @@ export default function ReadWiseViewer() {
     const startIdx = (currentPage - 1) * READS_PER_PAGE;
     return selectedReadIndices.slice(startIdx, startIdx + READS_PER_PAGE);
   }, [selectedReadIndices, currentPage]);
+
+  // Crisp locus + read summary computed over currently selected reads
+  const readSummary = useMemo(() => {
+    const samples = row.samples || {};
+    let h1 = 0, h2 = 0, unk = 0;
+    let plus = 0, minus = 0;
+    let minLen = Infinity, maxLen = 0;
+    let methSum = 0, methCount = 0;
+
+    selectedReadIndices.forEach((idx) => {
+      const entry = samples[availableReads[idx]];
+      if (!entry) return;
+
+      const hap = String(entry.Haplotag || "").trim().toUpperCase();
+      if (hap === "H1" || hap === "1" || hap === "HP1") h1++;
+      else if (hap === "H2" || hap === "2" || hap === "HP2") h2++;
+      else unk++;
+
+      const strand = String(entry.Strand || "").trim();
+      if (strand === "+") plus++;
+      else if (strand === "-") minus++;
+
+      const len = Number(entry.alleleLen1 ?? entry.trackLengths?.[0] ?? 0);
+      if (len > 0) {
+        if (len < minLen) minLen = len;
+        if (len > maxLen) maxLen = len;
+      }
+
+      try {
+        const parsed = typeof entry.Mean_meth === "string"
+          ? JSON.parse(entry.Mean_meth.replace(/'/g, '"'))
+          : entry.Mean_meth;
+        const val = Array.isArray(parsed) ? parsed[0] : parsed;
+        if (typeof val === "number" && Number.isFinite(val)) {
+          methSum += val;
+          methCount++;
+        }
+      } catch {
+        // ignore unparseable methylation value
+      }
+    });
+
+    const span = Number(row.End) - Number(row.Start);
+    const motif = row.Motif && row.Motif !== "NA" ? row.Motif : "";
+
+    return {
+      total: selectedReadIndices.length,
+      h1, h2, unk,
+      plus, minus,
+      lenRange: minLen !== Infinity ? `${minLen}–${maxLen} bp` : "—",
+      meanMeth: methCount > 0 ? `${(methSum / methCount).toFixed(2)} (${methCount}/${selectedReadIndices.length})` : "—",
+      span: Number.isFinite(span) && span > 0 ? `${span} bp` : null,
+      motif,
+      motifDisplay: motif.length > 20 ? `${motif.slice(0, 20)}…` : (motif || "N/A"),
+      motifSize: motif ? motif.length : null
+    };
+  }, [row, selectedReadIndices, availableReads]);
 
   const activePaletteSwatches = useMemo(() => {
     const paletteMap = {
@@ -153,6 +286,14 @@ export default function ReadWiseViewer() {
   const drawWidth = (BASE_WIDTH - DYNAMIC_LEFT_MARGIN - RIGHT_MARGIN) * zoomFactor;
   const totalSvgWidth = drawWidth + DYNAMIC_LEFT_MARGIN + RIGHT_MARGIN;
   const scaleX = (v) => DYNAMIC_LEFT_MARGIN + (v / alleleMax) * drawWidth;
+
+  if (reindexing) {
+    return (
+      <div style={{ padding: "3rem", textAlign: "center" }}>
+        <p>Restoring {fileName}…</p>
+      </div>
+    );
+  }
 
   if (!lociIndex.length) {
     return (
@@ -230,25 +371,88 @@ export default function ReadWiseViewer() {
       </div>
 
       {/* Chromosome Ideogram */}
-      <div style={{ marginTop: "0.5em", marginBottom: "2.5em", position: "relative" }}>
+      <div style={{ marginTop: "-0.95em", marginBottom: "3.75em", position: "relative" }}>
         {row.Chrom && (
           <ChromosomeIdeogram chr={row.Chrom} start={Number(row.Start)} end={Number(row.End)} height={80} chrHeight={900} chrWidth={20} />
         )}
       </div>
 
-      {/* Metadata Header */}
+      {/* 3x2 Pill Grid */}
       <div style={{ width: "100%", display: "flex", justifyContent: "center" }}>
-        <div ref={metadataRef} style={{ width: "68em", display: "flex", flexDirection: "column", alignItems: "center", marginRight: "16em", marginBottom: "1.25em" }}>
-          <MetadataDisplay
-            titleRef={titleRef}
-            row={row}
-            selectedIndices={paginatedIndices}
-            availableSamples={availableReads}
-            isExpanded={isMetadataExpanded}
-            onToggle={() => setIsMetadataExpanded((p) => !p)}
-            forceExpand={isExporting}
-            baseFontSize={currentFontSize}
-          />
+        <div
+          ref={metadataRef}
+          style={{
+            width: `${BASE_WIDTH - 90}px`,
+            marginLeft: "-12.5em",
+            marginBottom: "1em",
+            display: "flex",
+            justifyContent: "center"
+          }}
+        >
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+              gap: "0.5em 0.75em",
+              width: "100%",
+              maxWidth: "860px",
+              fontSize: `${currentFontSize - 1}px`
+            }}
+          >
+            <div style={summaryPillStyle}>
+              <span style={pillLabelStyle}>Locus</span>
+              <span style={pillValueStyle}>
+                {row.Chrom}:{row.Start}–{row.End}
+                {readSummary.span ? <span style={pillSubStyle}> ({readSummary.span})</span> : null}
+              </span>
+            </div>
+
+            <div style={summaryPillStyle}>
+              <span style={pillLabelStyle}>Motif</span>
+              <span style={{ ...pillValueStyle, overflow: "visible" }}>
+                {readSummary.motif.length > 14 ? (
+                  <Tooltip
+                    text={readSummary.motif}
+                    subtitle={`Length: ${readSummary.motifSize} bp`}
+                  >
+                    <span style={{ color: "#328547", borderBottom: "1px dotted #888", cursor: "zoom-in" }}>
+                      {readSummary.motif.slice(0, 14)}…
+                    </span>
+                  </Tooltip>
+                ) : (
+                  <span style={{ color: "#328547" }}>{readSummary.motif || "N/A"}</span>
+                )}
+                {readSummary.motifSize ? <span style={pillSubStyle}> ({readSummary.motifSize} bp)</span> : null}
+              </span>
+            </div>
+
+            <div style={summaryPillStyle}>
+              <span style={pillLabelStyle}>Reads</span>
+              <span style={pillValueStyle}>
+                {readSummary.total}
+                <span style={pillSubStyle}>
+                  {" "}(H1: {readSummary.h1} · H2: {readSummary.h2}{readSummary.unk > 0 ? ` · U: ${readSummary.unk}` : ""})
+                </span>
+              </span>
+            </div>
+
+            <div style={summaryPillStyle}>
+              <span style={pillLabelStyle}>Strand</span>
+              <span style={pillValueStyle}>
+                +{readSummary.plus} / −{readSummary.minus}
+              </span>
+            </div>
+
+            <div style={summaryPillStyle}>
+              <span style={pillLabelStyle}>Length</span>
+              <span style={pillValueStyle}>{readSummary.lenRange}</span>
+            </div>
+
+            <div style={summaryPillStyle}>
+              <span style={pillLabelStyle}>Mean Meth</span>
+              <span style={pillValueStyle}>{readSummary.meanMeth}</span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -285,7 +489,7 @@ export default function ReadWiseViewer() {
       <div style={{ display: "flex", width: "100%", maxWidth: "87.5em", margin: "1.25em auto 0", justifyContent: "center", gap: "1.5em", overflow: "visible" }}>
         <div ref={visualizerRef} style={{ position: "relative", width: `${BASE_WIDTH}px`, border: "0.0625em solid #eee", borderRadius: "0.625em", background: "#fff", flexShrink: 0 }}>
           <div style={{ padding: "0.6em 1em", fontSize: "0.85em", color: "#64748b", borderBottom: "1px solid #f1f5f9" }}>
-            <strong>Read-wise Mode:</strong> {fileName} — Showing {selectedReadIndices.length} read{selectedReadIndices.length !== 1 ? "s" : ""} at {row.Chrom}:{row.Start}-{row.End}
+            <strong>Read-wise Mode</strong> 
           </div>
           {viewMode === "overview" ? (
             <VisualizerCanvas
@@ -390,4 +594,36 @@ const paginationBtnStyle = {
   borderRadius: "0.375em",
   cursor: "pointer",
   fontWeight: "600"
+};
+
+const summaryPillStyle = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "0.6em",
+  background: "#ffffff",
+  padding: "0.4em 0.95em",
+  borderRadius: "999px",
+  border: "1px solid #cbd5e1",
+  color: "#1e293b",
+  whiteSpace: "nowrap",
+  boxShadow: "0 1px 2px rgba(0,0,0,0.04)"
+};
+
+const pillLabelStyle = {
+  fontWeight: "600",
+  color: "#64748b",
+  flexShrink: 0
+};
+
+const pillValueStyle = {
+  fontWeight: "600",
+  color: "#444",
+  overflow: "hidden",
+  textOverflow: "ellipsis"
+};
+
+const pillSubStyle = {
+  fontWeight: "800",
+  color: "#64748b"
 };
