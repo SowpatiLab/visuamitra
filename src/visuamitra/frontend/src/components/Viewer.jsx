@@ -43,6 +43,7 @@ export default function Viewer() {
   const legendRef = useRef(null);
   const metadataRef = useRef(null);
   const titleRef = useRef(null);
+  const headerLegendRef = useRef(null);
 
   const activePaletteSwatches = useMemo(() => {
     const paletteMap = {
@@ -486,6 +487,7 @@ export default function Viewer() {
 
               {/* Right: Auto-wrapping Pathogenicity Legend */}
               <div
+                ref={headerLegendRef}
                 style={{
                   display: "flex",
                   flexWrap: "wrap",
@@ -599,7 +601,8 @@ export default function Viewer() {
         <div style={{ width: "100%", display: "flex", justifyContent: "center", marginTop: "0.625em", paddingBottom: "2.5em" }}>
           <div style={{ width: `${BASE_WIDTH}px`, display: "flex", justifyContent: "space-between", alignItems: "center", boxSizing: "border-box" }}>
             <ZoomControls zoomFactor={zoomFactor} setZoomFactor={setZoomFactor} />
-            <DownloadManager visualizerRef={visualizerRef} legendRef={legendRef} metadataRef={metadataRef} titleRef={titleRef} viewMode={viewMode} chrom={row.Chrom} start={row.Start} isExporting={isExporting} setIsExporting={setIsExporting} />
+            <DownloadManager visualizerRef={visualizerRef} legendRef={legendRef} metadataRef={metadataRef} titleRef={titleRef} headerLegendRef={headerLegendRef}
+                             viewMode={viewMode} chrom={row.Chrom} start={row.Start} isExporting={isExporting} setIsExporting={setIsExporting} />
           </div>
         </div>
       )}

@@ -11,6 +11,36 @@ export default function OverviewTooltip({
 }) {
   if (!isOpen || !activePt) return null;
 
+  if (activePt.type === "motif") {
+    return (
+      <div
+        ref={floatingRef}
+        style={{
+          ...floatingStyles,
+          // use the same dark card / padding / borderRadius / zIndex as your main tooltip container
+          background: "#0f172a",
+          color: "#f8fafc",
+          padding: "0.5em 0.75em",
+          borderRadius: "0.375em",
+          fontSize: "0.85em",
+          boxShadow: "0 4px 12px rgba(0,0,0,0.2)",
+          maxWidth: "24em",
+          wordBreak: "break-all",
+          zIndex: 1000,
+          pointerEvents: "none"
+        }}
+        {...getFloatingProps()}
+      >
+        <div style={{ fontWeight: "700", marginBottom: "0.2em", color: "#94a3b8", fontSize: "0.85em" }}>
+          Full Motif ({activePt.motif.length} bp)
+        </div>
+        <div style={{ fontFamily: "monospace", letterSpacing: "0.03em" }}>
+          {activePt.motif}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <FloatingPortal>
       <div

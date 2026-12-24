@@ -103,10 +103,10 @@ export default function ReadWiseCanvas({
   // Layout geometry matching the TCF4 matrix layout
   const TOP_MARGIN = 52;
   const BOTTOM_MARGIN = 58;
-  const RIGHT_MARGIN = 155; // space for Sidebar(s) legend box
-  const Y_AXIS_WIDTH = 52;
+  const RIGHT_MARGIN = 30; 
+  const Y_AXIS_WIDTH = 42;
   const BAR_W = 16;
-  const BAR_GAP = 14;
+  const BAR_GAP = 12;
   const PLOT_LEFT = Y_AXIS_WIDTH + BAR_W + BAR_GAP + BAR_W + BAR_GAP + 10;
 
   const plotWidth = Math.max(400, (totalSvgWidth - PLOT_LEFT - RIGHT_MARGIN) * zoomFactor);
@@ -181,7 +181,7 @@ export default function ReadWiseCanvas({
 
         {/* Y-AXIS LABEL */}
         <text
-          transform={`translate(14, ${TOP_MARGIN + plotHeight / 2}) rotate(-90)`}
+          transform={`translate(22, ${TOP_MARGIN + plotHeight / 2}) rotate(-90)`}
           textAnchor="middle"
           fontSize={baseFontSize - 1}
           fill="#111"
@@ -392,18 +392,20 @@ export default function ReadWiseCanvas({
         <text
           transform={`translate(${hapBarX + BAR_W / 2 + 3}, ${TOP_MARGIN + plotHeight + 8}) rotate(-90)`}
           textAnchor="end"
-          fontSize={baseFontSize - 3}
+          fontSize={baseFontSize - 2}
+          fontWeight={500}
           fill="#111"
         >
-          haplotype
+          H
         </text>
         <text
           transform={`translate(${strandBarX + BAR_W / 2 + 3}, ${TOP_MARGIN + plotHeight + 8}) rotate(-90)`}
           textAnchor="end"
-          fontSize={baseFontSize - 3}
+          fontSize={baseFontSize - 2}
+          fontWeight={500}
           fill="#111"
         >
-          strand
+          S
         </text>
 
         {/* BOTTOM X-AXIS: Sequence length (bp) */}
@@ -428,25 +430,6 @@ export default function ReadWiseCanvas({
         >
           Sequence length (bp)
         </text>
-
-        {/* RIGHT SIDEBAR(S) LEGEND */}
-        <g transform={`translate(${PLOT_LEFT + plotWidth + 16}, ${Math.max(TOP_MARGIN, TOP_MARGIN + plotHeight - 150)})`}>
-          <rect x={0} y={0} width={140} height={140} rx={4} fill="#fff" stroke="#999" strokeWidth="1" />
-
-          <text x={12} y={22} fontSize={baseFontSize - 1} fontWeight="700" fill="#111">Strand</text>
-          <rect x={12} y={31} width={14} height={9} fill={STRAND_COLORS["+"]} />
-          <text x={32} y={40} fontSize={baseFontSize - 1} fill="#111">Positive (+)</text>
-          <rect x={12} y={47} width={14} height={9} fill={STRAND_COLORS["-"]} />
-          <text x={32} y={56} fontSize={baseFontSize - 1} fill="#111">Negative (−)</text>
-
-          <text x={12} y={80} fontSize={baseFontSize - 1} fontWeight="700" fill="#111">Haplotype</text>
-          <rect x={12} y={89} width={14} height={9} fill={HAPLOTYPE_COLORS.H1} />
-          <text x={32} y={98} fontSize={baseFontSize - 1} fill="#111">Haplotype 1</text>
-          <rect x={12} y={105} width={14} height={9} fill={HAPLOTYPE_COLORS.H2} />
-          <text x={32} y={114} fontSize={baseFontSize - 1} fill="#111">Haplotype 2</text>
-          <rect x={12} y={121} width={14} height={9} fill={HAPLOTYPE_COLORS.UNKNOWN} />
-          <text x={32} y={130} fontSize={baseFontSize - 1} fill="#111">Unknown</text>
-        </g>
       </svg>
 
       {/* Hover Tooltip */}

@@ -10,6 +10,7 @@ export default function DownloadManager({
   legendRef, 
   metadataRef, 
   titleRef,  
+  headerLegendRef,
   viewMode, 
   chrom, 
   start,
@@ -89,6 +90,8 @@ export default function DownloadManager({
 
       const metaRect = options.includeMetadata && metadataElement ? metadataElement.getBoundingClientRect() : { width: 0, height: 0 };
       const titleRect = shouldDrawTitle ? rawTitleElement.getBoundingClientRect() : { width: 0, height: 0 };
+      const headerLegendElement = options.includeLegend ? headerLegendRef?.current || null : null;
+      const headerLegendRect = headerLegendElement ? headerLegendElement.getBoundingClientRect() : { width: 0, height: 0 };
       const legendRect = options.includeLegend ? legendRef.current?.getBoundingClientRect() : { width: 0, height: 0 };
 
       const currentFont = window.getComputedStyle(visualizerRef.current).fontFamily;
@@ -106,11 +109,15 @@ export default function DownloadManager({
       });
 
       let totalWidth = rawSvgWidth + padding * 2;
-      if (options.includeLegend) totalWidth += legendRect.width + padding + 16; 
-      
-      let totalHeight = titleRect.height + Math.max(rawSvgHeight, legendRect.height) + (padding * 2);
-      if (options.includeMetadata) totalHeight += metaRect.height + padding;
-      totalHeight += padding; 
+      if (options.includeLegend) totalWidth += legendRect.width + padding + 16;
+
+      let totalHeight = titleRect.height + headerLegendRect.height + Math.max(rawSvgHeight, legendRect.height) + (padding * 2);
+      if (options.includeMetadata && metaRect.height > 0) totalHeight += metaRect.height + padding * 1.25;
+      if (headerLegendRect.height > 0) totalHeight += padding * 0.75;
+      totalHeight += padding;
+
+      const metaX = (totalWidth - metaRect.width) / 2;
+      const headerLegendX = padding + (rawSvgWidth - headerLegendRect.width) / 2;
 
       const logoSize = 48;
       const logoXPosition = totalWidth - logoSize - padding;
@@ -141,13 +148,13 @@ export default function DownloadManager({
 
               const svgMetaImage = document.createElementNS("http://www.w3.org/2000/svg", "image");
               svgMetaImage.setAttributeNS("http://www.w3.org/1999/xlink", "href", metaDataUrl);
-              svgMetaImage.setAttribute("x", padding);
+              svgMetaImage.setAttribute("x", metaX);
               svgMetaImage.setAttribute("y", currentY);
               svgMetaImage.setAttribute("width", metaRect.width);
               svgMetaImage.setAttribute("height", metaRect.height);
 
               masterSvg.appendChild(svgMetaImage);
-              currentY += metaRect.height + padding;
+              currentY += metaRect.height + padding * 1.25;
           }
 
           if (shouldDrawTitle) {
@@ -163,6 +170,21 @@ export default function DownloadManager({
 
               masterSvg.appendChild(svgTitleImage);
               currentY += titleRect.height + padding;
+          }
+
+          if (headerLegendElement) {
+              const hLegCanvas = await html2canvas(headerLegendElement, { scale: 2, backgroundColor: "#ffffff" });
+              const hLegDataUrl = hLegCanvas.toDataURL("image/png");
+
+              const svgHLegImage = document.createElementNS("http://www.w3.org/2000/svg", "image");
+              svgHLegImage.setAttributeNS("http://www.w3.org/1999/xlink", "href", hLegDataUrl);
+              svgHLegImage.setAttribute("x", headerLegendX);
+              svgHLegImage.setAttribute("y", currentY);
+              svgHLegImage.setAttribute("width", headerLegendRect.width);
+              svgHLegImage.setAttribute("height", headerLegendRect.height);
+
+              masterSvg.appendChild(svgHLegImage);
+              currentY += headerLegendRect.height + padding * 0.75;
           }
 
           svgClone.setAttribute("x", padding);
@@ -228,14 +250,20 @@ export default function DownloadManager({
 
       if (options.includeMetadata && metadataElement) {
         const metaCanvas = await html2canvas(metadataElement, { scale: scale, backgroundColor: "#ffffff" });
-        ctx.drawImage(metaCanvas, padding, currentY, metaRect.width, metaRect.height);
-        currentY += metaRect.height + padding;
+        ctx.drawImage(metaCanvas, metaX, currentY, metaRect.width, metaRect.height);
+        currentY += metaRect.height + padding * 1.25;
       }
 
       if (shouldDrawTitle) {
         const titleCanvas = await html2canvas(rawTitleElement, { scale: scale, backgroundColor: "#ffffff" });
         ctx.drawImage(titleCanvas, padding, currentY, titleRect.width, titleRect.height);
         currentY += titleRect.height + padding;
+      }
+
+      if (headerLegendElement) {
+        const hLegCanvas = await html2canvas(headerLegendElement, { scale: scale, backgroundColor: "#ffffff" });
+        ctx.drawImage(hLegCanvas, headerLegendX, currentY, headerLegendRect.width, headerLegendRect.height);
+        currentY += headerLegendRect.height + padding * 0.75;
       }
 
       const svgData = new XMLSerializer().serializeToString(svgClone);

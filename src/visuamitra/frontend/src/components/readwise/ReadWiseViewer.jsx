@@ -73,6 +73,7 @@ export default function ReadWiseViewer() {
   const legendRef = useRef(null);
   const metadataRef = useRef(null);
   const titleRef = useRef(null);
+  const headerLegendRef = useRef(null);
 
   const locusMeta = lociIndex[selectedIdx];
   const row = activeRow || locusMeta || EMPTY_OBJ;
@@ -488,8 +489,40 @@ export default function ReadWiseViewer() {
       {/* Main Plot + Legend */}
       <div style={{ display: "flex", width: "100%", maxWidth: "87.5em", margin: "1.25em auto 0", justifyContent: "center", gap: "1.5em", overflow: "visible" }}>
         <div ref={visualizerRef} style={{ position: "relative", width: `${BASE_WIDTH}px`, border: "0.0625em solid #eee", borderRadius: "0.625em", background: "#fff", flexShrink: 0 }}>
-          <div style={{ padding: "0.6em 1em", fontSize: "0.85em", color: "#64748b", borderBottom: "1px solid #f1f5f9" }}>
-            <strong>Read-wise Mode</strong> 
+          <div style={{
+            padding: "0.55em 1em",
+            fontSize: `${currentFontSize - 1}px`,
+            color: "#334155",
+            borderBottom: "1px solid #f1f5f9",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "0.75em"
+          }}>
+            <span style={{ color: "#64748b", fontWeight: "600" }}>Read-wise Mode</span>
+
+            {viewMode !== "overview" && (
+              <div
+                ref={headerLegendRef} // <-- add this
+                style={{ display: "flex", alignItems: "center", gap: "1.1em", flexWrap: "wrap" }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "0.55em" }}>
+                  <span style={{ color: "#64748b", fontWeight: "600" }}>Strand:</span>
+                  <span style={legendItemStyle}><span style={{ ...legendSwatchStyle, background: "#008080" }} />+</span>
+                  <span style={legendItemStyle}><span style={{ ...legendSwatchStyle, background: "#ff8c00" }} />−</span>
+                </div>
+
+                <span style={{ width: "1px", height: "0.9em", background: "#cbd5e1" }} />
+
+                <div style={{ display: "flex", alignItems: "center", gap: "0.55em" }}>
+                  <span style={{ color: "#64748b", fontWeight: "600" }}>Haplotype:</span>
+                  <span style={legendItemStyle}><span style={{ ...legendSwatchStyle, background: "#4b0082" }} />H1</span>
+                  <span style={legendItemStyle}><span style={{ ...legendSwatchStyle, background: "#b39ddb" }} />H2</span>
+                  <span style={legendItemStyle}><span style={{ ...legendSwatchStyle, background: "#808080" }} />unknown</span>
+                </div>
+              </div>
+            )}
           </div>
           {viewMode === "overview" ? (
             <VisualizerCanvas
@@ -553,6 +586,7 @@ export default function ReadWiseViewer() {
             legendRef={legendRef}
             metadataRef={metadataRef}
             titleRef={titleRef}
+            headerLegendRef={headerLegendRef} // <-- add this
             viewMode={viewMode}
             chrom={row.Chrom}
             start={row.Start}
@@ -626,4 +660,18 @@ const pillValueStyle = {
 const pillSubStyle = {
   fontWeight: "800",
   color: "#64748b"
+};
+
+const legendItemStyle = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.3em",
+  color: "#1e293b"
+};
+
+const legendSwatchStyle = {
+  display: "inline-block",
+  width: "12px",
+  height: "9px",
+  borderRadius: "2px"
 };

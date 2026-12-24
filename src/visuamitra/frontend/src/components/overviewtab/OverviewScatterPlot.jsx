@@ -3,6 +3,7 @@ import React from "react";
 export default function OverviewScatterPlot({
   title,
   subtitle,
+  fullMotif,
   points,
   maxAxisLen,
   maxYValue,
@@ -27,11 +28,28 @@ export default function OverviewScatterPlot({
 
   const pointRadius = points.length > 100 ? 3.5 : 4.5;
 
+  const motifHoverProps = fullMotif
+    ? {
+        onMouseEnter: (e) => handlePointHover(e, { type: "motif", motif: fullMotif }),
+        onMouseMove: (e) => handlePointHover(e, { type: "motif", motif: fullMotif }),
+        onMouseLeave: handlePointLeave
+      }
+    : {};
+
   return (
     <div style={{ flex: 1, minWidth: "0", border: "0.0625em solid #f0f0f0", padding: "0.75em", borderRadius: "0.375em" }}>
       <div style={{ marginBottom: "0.875em" }}>
         <h4 style={{ margin: 0, fontSize: "1em", fontWeight: "bold", color: "#333" }}>{title}</h4>
-        <div style={{ fontSize: metaFontSizeEm, color: "#666", marginTop: "0.125em" }}>
+        <div
+          {...motifHoverProps}
+          style={{
+            fontSize: metaFontSizeEm,
+            color: "#666",
+            marginTop: "0.125em",
+            cursor: fullMotif ? "help" : "default",
+            display: "inline-block"
+          }}
+        >
           {subtitle} | Plotting <strong>{points.length}</strong> alleles in total
         </div>
       </div>
@@ -73,7 +91,19 @@ export default function OverviewScatterPlot({
         <text x={padding.left + plotWidth / 2} y={chartHeight - 15} textAnchor="middle" style={{ fontSize: metaFontSizeEm, fill: "#333", fontWeight: "600" }}>
           Allele Length (bp)
         </text>
-        <text x={15} y={padding.top + plotHeight / 2} transform={`rotate(-90, 15, ${padding.top + plotHeight / 2})`} textAnchor="middle" style={{ fontSize: metaFontSizeEm, fill: "#333", fontWeight: "600" }}>
+        <text
+          {...motifHoverProps}
+          x={15}
+          y={padding.top + plotHeight / 2}
+          transform={`rotate(-90, 15, ${padding.top + plotHeight / 2})`}
+          textAnchor="middle"
+          style={{
+            fontSize: metaFontSizeEm,
+            fill: "#333",
+            fontWeight: "600",
+            cursor: fullMotif ? "help" : "default"
+          }}
+        >
           {yAxisLabel}
         </text>
 

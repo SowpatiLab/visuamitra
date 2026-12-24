@@ -28,6 +28,25 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
 
   const { metadataMap, availableCategories, selectedCategory, fileName } = metaState;
 
+  const hasReadWiseTags = useMemo(() => {
+    const first = row?.samples && Object.values(row.samples)[0];
+    return Boolean(first && (first.Haplotag !== undefined || first.Strand !== undefined));
+  }, [row]);
+
+  const effectiveSelectedCategory = useMemo(() => {
+    if (hasReadWiseTags && selectedCategory !== "Haplotype" && selectedCategory !== "Strand") {
+      return "Haplotype";
+    }
+    return selectedCategory;
+  }, [hasReadWiseTags, selectedCategory]);
+
+  const effectiveCategories = useMemo(() => {
+    if (hasReadWiseTags) {
+      return ["Haplotype", "Strand"];
+    }
+    return availableCategories;
+  }, [availableCategories, hasReadWiseTags]);
+
   const setSelectedCategory = (cat) => {
     updateMetaState((prev) => ({ ...prev, selectedCategory: cat }));
   };
@@ -127,16 +146,16 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
 
   // separate usememo for data transformation
   const { scatterPoints, lpmScatterPoints, waterfallBars, discoveredMotif } = useMemo(
-  () =>
-    compileOverviewData({
-      row,
-      selectedSamples,
-      availableSamples,
-      metadataMap,
-      selectedCategory
-    }),
-  [row, selectedSamples, availableSamples, metadataMap, selectedCategory]
-);
+    () =>
+      compileOverviewData({
+        row,
+        selectedSamples,
+        availableSamples,
+        metadataMap,
+        selectedCategory: effectiveSelectedCategory
+      }),
+    [row, selectedSamples, availableSamples, metadataMap, effectiveSelectedCategory]
+  );
 
   const activeGroupValues = useMemo(() => {
     return Array.from(
@@ -151,14 +170,22 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
   const groupColorMap = useMemo(() => {
     const map = {};
     activeGroupValues.forEach((gVal, i) => {
-      if (selectedCategory === "AlleleType") {
+      if (effectiveSelectedCategory === "AlleleType") {
         map[gVal] = gVal === "Allele 1" ? "#2478d1" : "#eb1c3f";
+      } else if (effectiveSelectedCategory === "Haplotype") {
+        if (gVal === "H1") map[gVal] = "#4b0082";
+        else if (gVal === "H2") map[gVal] = "#b39ddb";
+        else map[gVal] = "#808080";
+      } else if (effectiveSelectedCategory === "Strand") {
+        if (gVal === "+") map[gVal] = "#008080";
+        else if (gVal === "−" || gVal === "-") map[gVal] = "#ff8c00";
+        else map[gVal] = "#808080";
       } else {
-        map[gVal] = getGroupColor(selectedCategory, gVal, i);
+        map[gVal] = getGroupColor(effectiveSelectedCategory, gVal, i);
       }
     });
     return map;
-  }, [activeGroupValues, selectedCategory]);
+  }, [activeGroupValues, effectiveSelectedCategory]);
 
   if (
     !row ||
@@ -183,6 +210,11 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
   const allLpmCounts = lpmScatterPoints.map((p) => p.rawLpmCount);
   const maxLpmAxisVal = allLpmCounts.length > 0 ? Math.max(...allLpmCounts, 5) * 1.15 : 25;
 
+  const shortMotif =
+    discoveredMotif && discoveredMotif.length > 12
+      ? `${discoveredMotif.slice(0, 12)}...`
+      : discoveredMotif;
+
   return (
     <div
       style={{
@@ -205,9 +237,9 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
         onRemoveMetadata={handleRemoveMetadata}
         fileInputRef={fileInputRef}
         handleFileUpload={handleFileUpload}
-        selectedCategory={selectedCategory}
+        selectedCategory={effectiveSelectedCategory}
         setSelectedCategory={setSelectedCategory}
-        availableCategories={availableCategories}
+        availableCategories={effectiveCategories}
         subTitleFontSizeEm={subTitleFontSizeEm}
         metaFontSizeEm={metaFontSizeEm}
         legendFontSizeEm={legendFontSizeEm}
@@ -215,7 +247,7 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
 
       {/* 2. DYNAMIC LEGEND */}
       <OverviewLegend
-        selectedCategory={selectedCategory}
+        selectedCategory={effectiveSelectedCategory}
         activeGroupValues={activeGroupValues}
         groupColorMap={groupColorMap}
         legendFontSizeEm={legendFontSizeEm}
@@ -225,7 +257,7 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
       <OverviewWaterfallPlot
         bars={waterfallBars}
         maxAxisLen={maxAxisLen}
-        selectedCategory={selectedCategory}
+        selectedCategory={effectiveSelectedCategory}
         groupColorMap={groupColorMap}
         activePt={activePt}
         handlePointHover={handlePointHover}
@@ -258,13 +290,14 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
         {/* LPM COPY NUMBER SCATTER PLOT */}
         <OverviewScatterPlot
           title="Allele Length vs. LPM's Copy Number"
-          subtitle={`Motif: ${discoveredMotif}`}
+          subtitle={`Motif: ${shortMotif}`}
+          fullMotif={discoveredMotif}
           points={lpmScatterPoints}
           maxAxisLen={maxAxisLen}
           maxYValue={maxLpmAxisVal}
           yValueKey="lpmCount"
           yAxisFormatter={(v) => Math.round(v)}
-          yAxisLabel={`LPM Copy-Number (${discoveredMotif})`}
+          yAxisLabel={`LPM Copy-Number (${shortMotif})`}
           groupColorMap={groupColorMap}
           activePt={activePt}
           handlePointHover={handlePointHover}
@@ -278,7 +311,7 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
       <OverviewTooltip
         isOpen={isOpen}
         activePt={activePt}
-        selectedCategory={selectedCategory}
+        selectedCategory={effectiveSelectedCategory}
         floatingRef={refs.setFloating}
         floatingStyles={floatingStyles}
         getFloatingProps={getFloatingProps}

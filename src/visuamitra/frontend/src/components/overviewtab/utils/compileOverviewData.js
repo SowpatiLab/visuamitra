@@ -120,9 +120,23 @@ export function compileOverviewData({
     const { a1LpmCount, a2LpmCount } = lpmResult;
     discoveredMotif = lpmResult.motif;
 
-    const getGroupVal = (alleleLabel) =>
-      selectedCategory === "AlleleType" ? alleleLabel : sampleMeta[selectedCategory] || "Unassigned";
-
+   const getGroupVal = (alleleLabel) => {
+      if (selectedCategory === "Haplotype") {
+        const rawHap = String(sample.Haplotag || "").trim().toUpperCase();
+        if (rawHap === "H1" || rawHap === "1" || rawHap === "HP1") return "H1";
+        if (rawHap === "H2" || rawHap === "2" || rawHap === "HP2") return "H2";
+        return "Unknown";
+      }
+      if (selectedCategory === "Strand") {
+        const rawStrand = String(sample.Strand || "").trim();
+        if (rawStrand === "+") return "+";
+        if (rawStrand === "-" || rawStrand === "−") return "−";
+        return "Unknown";
+      }
+      return selectedCategory === "AlleleType"
+        ? alleleLabel
+        : sampleMeta[selectedCategory] || "Unassigned";
+    };
     // Waterfall bars (both slots preserved)
     waterfallBars.push({
       id: `${fullSampleName}-a1-wf`,
