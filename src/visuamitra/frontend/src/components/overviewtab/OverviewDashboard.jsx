@@ -145,7 +145,12 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
   };
 
   // separate usememo for data transformation
-  const { scatterPoints, lpmScatterPoints, waterfallBars, discoveredMotif } = useMemo(
+  const {
+    scatterPoints,
+    lpmScatterPoints,
+    waterfallBars: rawWaterfallBars,
+    discoveredMotif
+  } = useMemo(
     () =>
       compileOverviewData({
         row,
@@ -156,6 +161,14 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
       }),
     [row, selectedSamples, availableSamples, metadataMap, effectiveSelectedCategory]
   );
+
+  // In read-wise mode, each read only has 1 allele — drop empty "Allele 2" (0 bp) placeholder slots
+  const waterfallBars = useMemo(() => {
+    if (!hasReadWiseTags) return rawWaterfallBars;
+    return rawWaterfallBars.filter(
+      (b) => !b.isMissing && Number(b.rawAlleleLength) > 0
+    );
+  }, [rawWaterfallBars, hasReadWiseTags]);
 
   const activeGroupValues = useMemo(() => {
     return Array.from(
@@ -312,6 +325,7 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
         isOpen={isOpen}
         activePt={activePt}
         selectedCategory={effectiveSelectedCategory}
+        isReadWise={hasReadWiseTags}
         floatingRef={refs.setFloating}
         floatingStyles={floatingStyles}
         getFloatingProps={getFloatingProps}

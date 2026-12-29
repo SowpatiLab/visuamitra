@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useRef, useEffect } from "react";
 import { getCanonicalMotif } from "../../utils/colorUtils";
 
 const HAPLOTYPE_COLORS = {
@@ -51,15 +51,36 @@ export default function ReadWiseCanvas({
 }) {
   const [hoverInfo, setHoverInfo] = useState(null);
 
+  const scrollContainerRef = useRef(null);
+  const [showScrollDown, setShowScrollDown] = useState(false);
+
+  const checkScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const hasMoreBelow = el.scrollHeight > el.clientHeight + 4;
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
+    setShowScrollDown(hasMoreBelow && !atBottom);
+  };
+
+  useEffect(() => {
+    checkScroll();
+  }, [selectedReads, viewMode, zoomFactor, loading]);
+
+  const handleScrollDownClick = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    el.scrollBy({ top: Math.max(240, el.clientHeight * 0.7), behavior: "smooth" });
+  };
+
   const motifLen = Math.max(1, (data?.Motif && data.Motif !== "NA" ? data.Motif.length : 1));
   const refCanonical = data?.Motif && data.Motif !== "NA"
     ? getCanonicalMotif(data.Motif, data.Motif)
     : "";
 
-  // Group reads: H1 + Unknown on top, H2 on bottom; within each group sort by length desc
-  const { orderedReads, separatorIdx, maxBp } = useMemo(() => {
+  // Group reads: H1 on top, H2 in middle, UNKNOWN at bottom; within each group sort by length desc
+  const { orderedReads, separatorIndices, maxBp } = useMemo(() => {
     if (!data?.samples || !selectedReads.length) {
-      return { orderedReads: [], separatorIdx: -1, maxBp: 100 };
+      return { orderedReads: [], separatorIndices: [], maxBp: 100 };
     }
 
     const enriched = selectedReads
@@ -73,21 +94,32 @@ export default function ReadWiseCanvas({
       })
       .filter(Boolean);
 
-    const groupTop = enriched
-      .filter((r) => r.hap !== "H2")
+    const groupH1 = enriched
+      .filter((r) => r.hap === "H1")
       .sort((a, b) => b.len - a.len);
 
-    const groupBottom = enriched
+    const groupH2 = enriched
       .filter((r) => r.hap === "H2")
       .sort((a, b) => b.len - a.len);
 
-    const ordered = [...groupTop, ...groupBottom];
-    const sep = groupTop.length > 0 && groupBottom.length > 0 ? groupTop.length : -1;
+    const groupUnk = enriched
+      .filter((r) => r.hap === "UNKNOWN")
+      .sort((a, b) => b.len - a.len);
+
+    const groups = [groupH1, groupH2, groupUnk].filter((g) => g.length > 0);
+    const ordered = [];
+    const seps = [];
+
+    groups.forEach((g, idx) => {
+      if (idx > 0) seps.push(ordered.length);
+      ordered.push(...g);
+    });
+
     const maxLen = ordered.reduce((m, r) => Math.max(m, r.len), 10);
 
     return {
       orderedReads: ordered,
-      separatorIdx: sep,
+      separatorIndices: seps,
       maxBp: Math.ceil(maxLen / 10) * 10
     };
   }, [data, selectedReads]);
@@ -114,12 +146,13 @@ export default function ReadWiseCanvas({
 
   // Dynamic compact row height (scales down gracefully for large read counts)
   const rowHeight = orderedReads.length <= 30 ? 18 : orderedReads.length <= 80 ? 12 : 8;
-  const hasGap = separatorIdx !== -1;
-  const plotHeight = (orderedReads.length + (hasGap ? 1 : 0)) * rowHeight;
+  const plotHeight = (orderedReads.length + separatorIndices.length) * rowHeight;
   const svgHeight = TOP_MARGIN + plotHeight + BOTTOM_MARGIN;
 
-  const getRowY = (rowIdx) =>
-    TOP_MARGIN + (rowIdx + (hasGap && rowIdx >= separatorIdx ? 1 : 0)) * rowHeight;
+  const getRowY = (rowIdx) => {
+    const gapsBefore = separatorIndices.filter((sep) => rowIdx >= sep).length;
+    return TOP_MARGIN + (rowIdx + gapsBefore) * rowHeight;
+  };
 
   const scaleX = (bp) => PLOT_LEFT + (bp / Math.max(1, maxBp)) * plotWidth;
 
@@ -154,8 +187,19 @@ export default function ReadWiseCanvas({
   };
 
   return (
-    <div style={{ width: "100%", overflowX: "auto", position: "relative", fontFamily: currentFont }}>
-      <svg width={svgWidth} height={svgHeight} style={{ display: "block", background: "#fff" }}>
+    <div style={{ width: "100%", position: "relative", fontFamily: currentFont }}>
+      <div
+        ref={scrollContainerRef}
+        onScroll={checkScroll}
+        style={{
+          width: "100%",
+          maxHeight: "640px",
+          overflowX: "auto",
+          overflowY: "auto",
+          position: "relative"
+        }}
+      >
+        <svg width={svgWidth} height={svgHeight} style={{ display: "block", background: "#fff" }}>
         {/* TOP X-AXIS: Approx. repeat units */}
         <text
           x={PLOT_LEFT + plotWidth / 2}
@@ -368,19 +412,23 @@ export default function ReadWiseCanvas({
             );
           })}
 
-        {/* Horizontal dashed separator centered in the empty row between H1/Unknown and H2 */}
-        {hasGap && (
-          <line
-            x1={PLOT_LEFT}
-            y1={TOP_MARGIN + separatorIdx * rowHeight + rowHeight / 2}
-            x2={PLOT_LEFT + plotWidth}
-            y2={TOP_MARGIN + separatorIdx * rowHeight + rowHeight / 2}
-            stroke="#333"
-            strokeWidth="1.2"
-            strokeDasharray="5,3"
-            pointerEvents="none"
-          />
-        )}
+        {/* Horizontal dashed separators centered in the empty rows between H1, H2, and UNKNOWN */}
+        {separatorIndices.map((sepIdx, gapIdx) => {
+          const lineY = TOP_MARGIN + (sepIdx + gapIdx) * rowHeight + rowHeight / 2;
+          return (
+            <line
+              key={`sep-${sepIdx}`}
+              x1={PLOT_LEFT}
+              y1={lineY}
+              x2={PLOT_LEFT + plotWidth}
+              y2={lineY}
+              stroke="#333"
+              strokeWidth="1.2"
+              strokeDasharray="5,3"
+              pointerEvents="none"
+            />
+          );
+        })}
 
         {/* Sidebar border frames */}
         <rect x={hapBarX} y={TOP_MARGIN} width={BAR_W} height={plotHeight} fill="none" stroke="#111" strokeWidth="1" />
@@ -431,6 +479,37 @@ export default function ReadWiseCanvas({
           Sequence length (bp)
         </text>
       </svg>
+      </div>
+
+      {showScrollDown && (
+        <button
+          type="button"
+          onClick={handleScrollDownClick}
+          title="Scroll down to view more reads"
+          style={{
+            position: "absolute",
+            bottom: "14px",
+            left: "50%",
+            transform: "translateX(-50%)",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+            padding: "6px 14px",
+            borderRadius: "999px",
+            border: "1px solid #cbd5e1",
+            background: "rgba(255, 255, 255, 0.94)",
+            color: "#1e293b",
+            fontSize: "12px",
+            fontWeight: "600",
+            cursor: "pointer",
+            boxShadow: "0 4px 12px rgba(15, 23, 42, 0.14)",
+            zIndex: 20
+          }}
+        >
+          <span>↓</span>
+          <span>Scroll for more reads ({orderedReads.length})</span>
+        </button>
+      )}
 
       {/* Hover Tooltip */}
       {hoverInfo && (

@@ -5,6 +5,7 @@ export default function OverviewTooltip({
   isOpen,
   activePt,
   selectedCategory,
+  isReadWise = false,
   floatingRef,
   floatingStyles,
   getFloatingProps
@@ -70,10 +71,14 @@ export default function OverviewTooltip({
         </div>
         
         <div style={{ display: "grid", gridTemplateColumns: "auto auto", gap: "0.2em 0.8em" }}>
-          <span style={{ color: "#94a3b8" }}>Allele Type:</span>
-          <span style={{ fontWeight: "600" }}>{activePt.alleleType}</span>
+          {!isReadWise && (
+            <>
+              <span style={{ color: "#94a3b8" }}>Allele Type:</span>
+              <span style={{ fontWeight: "600" }}>{activePt.alleleType}</span>
+            </>
+          )}
 
-          <span style={{ color: "#94a3b8" }}>Allele Length:</span>
+          <span style={{ color: "#94a3b8" }}>{isReadWise ? "Read Length:" : "Allele Length:"}</span>
           <span style={{ fontWeight: "600" }}>{activePt.rawAlleleLength} bp</span>
 
           {activePt.rawMethylation !== undefined && (

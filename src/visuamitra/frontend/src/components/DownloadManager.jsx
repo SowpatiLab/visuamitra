@@ -15,12 +15,16 @@ export default function DownloadManager({
   chrom, 
   start,
   isExporting,      
-  setIsExporting     
+  setIsExporting,
+  totalReadsCount = 0,
+  displayedReadsCount = 0,
+  onToggleExportAllReads
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [options, setOptions] = useState({
     includeLegend: true,
     includeMetadata: false,
+    includeAllReads: false,
     format: "png" 
   });
 
@@ -53,14 +57,26 @@ export default function DownloadManager({
   };
 
   const handleStartDownload = async () => {
-    const svgElement = visualizerRef.current?.querySelector("svg");
-    if (!svgElement) {
+    if (!visualizerRef.current?.querySelector("svg")) {
       alert("Plot not found.");
       return;
     }
 
     setIsExporting(true);
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    if (options.includeAllReads && onToggleExportAllReads) {
+      onToggleExportAllReads(true);
+      await new Promise((resolve) => setTimeout(resolve, 180));
+    } else {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+
+    const svgElement = visualizerRef.current?.querySelector("svg");
+    if (!svgElement) {
+      if (options.includeAllReads && onToggleExportAllReads) onToggleExportAllReads(false);
+      setIsExporting(false);
+      alert("Plot not found.");
+      return;
+    }
 
     let originalWidth = "";
     let originalOverflow = "";
@@ -315,6 +331,9 @@ export default function DownloadManager({
         legendRef.current.style.width = originalWidth;
         legendRef.current.style.overflow = originalOverflow;
       }
+      if (options.includeAllReads && onToggleExportAllReads) {
+        onToggleExportAllReads(false);
+      }
       setIsExporting(false);
     }
   };
@@ -332,7 +351,7 @@ export default function DownloadManager({
           <h4 style={{ margin: "0 0 0.75em 0", fontSize: "0.875rem", color: "#333" }}>Download Options</h4>
           
           <div style={sectionLabelStyle}>INCLUDE CONTENT</div>
-          <div style={optionGroupStyle}>
+          <div style={{ ...optionGroupStyle, flexWrap: "wrap" }}>
             <button 
               style={options.includeLegend ? activeSubStyle : inactiveSubStyle}
               onClick={() => setOptions({...options, includeLegend: !options.includeLegend})}
@@ -345,6 +364,15 @@ export default function DownloadManager({
             >
               {options.includeMetadata && <Check size={12} />} Metadata
             </button>
+            {totalReadsCount > displayedReadsCount && (
+              <button
+                style={{ ...(options.includeAllReads ? activeSubStyle : inactiveSubStyle), flex: "1 1 100%" }}
+                onClick={() => setOptions({ ...options, includeAllReads: !options.includeAllReads })}
+                title={`Export all ${totalReadsCount} reads instead of only ${displayedReadsCount}`}
+              >
+                {options.includeAllReads && <Check size={12} />} All Reads ({totalReadsCount})
+              </button>
+            )}
           </div>
 
           <div style={sectionLabelStyle}>FILE FORMAT</div>

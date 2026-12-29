@@ -66,6 +66,7 @@ export default function ReadWiseViewer() {
   const [hoverX, setHoverX] = useState(null);
   const [isMetadataExpanded, setIsMetadataExpanded] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [exportAllReads, setExportAllReads] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedReadIndices, setSelectedReadIndices] = useState([]);
 
@@ -547,7 +548,11 @@ export default function ReadWiseViewer() {
             <ReadWiseCanvas
                 data={row}
                 viewMode={viewMode}
-                selectedReads={paginatedIndices.map((idx) => availableReads[idx])}
+                selectedReads={
+                  exportAllReads
+                    ? selectedReadIndices.map((idx) => availableReads[idx])
+                    : paginatedIndices.map((idx) => availableReads[idx])
+                }
                 totalSvgWidth={BASE_WIDTH}
                 colorMap={colorMap}
                 getMethylationColor={getMethylationColor}
@@ -586,12 +591,15 @@ export default function ReadWiseViewer() {
             legendRef={legendRef}
             metadataRef={metadataRef}
             titleRef={titleRef}
-            headerLegendRef={headerLegendRef} // <-- add this
+            headerLegendRef={headerLegendRef}
             viewMode={viewMode}
             chrom={row.Chrom}
             start={row.Start}
             isExporting={isExporting}
             setIsExporting={setIsExporting}
+            totalReadsCount={selectedReadIndices.length}
+            displayedReadsCount={paginatedIndices.length}
+            onToggleExportAllReads={setExportAllReads}
           />
         </div>
       )}
