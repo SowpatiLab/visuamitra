@@ -258,13 +258,31 @@ export default function OverviewDashboard({ data, selectedSamples = [], availabl
         legendFontSizeEm={legendFontSizeEm}
       />
 
-      {/* 2. DYNAMIC LEGEND */}
-      <OverviewLegend
-        selectedCategory={effectiveSelectedCategory}
-        activeGroupValues={activeGroupValues}
-        groupColorMap={groupColorMap}
-        legendFontSizeEm={legendFontSizeEm}
-      />
+      <div
+        style={{
+          position: "absolute",
+          top: 0,
+          left: "calc(100% + 1.5em)",
+          height: "100%",
+          pointerEvents: "none"
+        }}
+      >
+        <div
+          style={{
+            position: "sticky",
+            top: "6em", 
+            pointerEvents: "auto"
+          }}
+        >
+          <OverviewLegend
+            selectedCategory={effectiveSelectedCategory}
+            activeGroupValues={activeGroupValues}
+            groupColorMap={groupColorMap}
+            legendFontSizeEm={legendFontSizeEm}
+            vertical={true}
+          />
+        </div>
+      </div>
 
       {/* 3. FULL-WIDTH ALLELE LENGTH WATERFALL PLOT */}
       <OverviewWaterfallPlot

@@ -71,15 +71,34 @@ export default function Viewer() {
   };
   // State for custom motif rules
   const [customMotifCutoffs, setCustomMotifCutoffs] = useState({});
-  // Persistent Custom Sample Metadata (retained across loci until cleared)
-  const [sampleMetadataState, setSampleMetadataState] = useState({
-    metadataMap: {},
-    availableCategories: [],
-    selectedCategory: "AlleleType",
-    fileName: ""
+  const METADATA_STORAGE_KEY = "visuamitra_sample_metadata";
+
+  // Persistent Custom Sample Metadata (retained across loci and page refreshes until cleared)
+  const [sampleMetadataState, setSampleMetadataState] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem(METADATA_STORAGE_KEY);
+      if (saved) return JSON.parse(saved);
+    } catch (e) {
+      console.warn("Failed to restore sample metadata:", e);
+    }
+    return {
+      metadataMap: {},
+      availableCategories: [],
+      selectedCategory: "AlleleType",
+      fileName: ""
+    };
   });
 
+  React.useEffect(() => {
+    try {
+      sessionStorage.setItem(METADATA_STORAGE_KEY, JSON.stringify(sampleMetadataState));
+    } catch (e) {
+      console.warn("Failed to save sample metadata:", e);
+    }
+  }, [sampleMetadataState]);
+
   const handleClearSampleMetadata = () => {
+    sessionStorage.removeItem(METADATA_STORAGE_KEY);
     setSampleMetadataState({
       metadataMap: {},
       availableCategories: [],
@@ -545,7 +564,7 @@ export default function Viewer() {
           />
         </div>
 
-        <div style={{ flexShrink: 0, width: "max-content", display: "flex", flexDirection: "column", gap: "0.75em", visibility: viewMode === "overview" ? "hidden" : "visible" }}>
+        <div style={{ flexShrink: 0, width: viewMode === "overview" ? "220px" : "max-content", display: "flex", flexDirection: "column", gap: "0.75em", visibility: viewMode === "overview" ? "hidden" : "visible", pointerEvents: viewMode === "overview" ? "none" : "auto" }}>
    
           <button
             onClick={() => setIsCutoffModalOpen(true)}
