@@ -5,11 +5,42 @@ export default function OverviewTooltip({
   isOpen,
   activePt,
   selectedCategory,
+  isReadWise = false,
   floatingRef,
   floatingStyles,
   getFloatingProps
 }) {
   if (!isOpen || !activePt) return null;
+
+  if (activePt.type === "motif") {
+    return (
+      <div
+        ref={floatingRef}
+        style={{
+          ...floatingStyles,
+          // use the same dark card / padding / borderRadius / zIndex as your main tooltip container
+          background: "#0f172a",
+          color: "#f8fafc",
+          padding: "0.5em 0.75em",
+          borderRadius: "0.375em",
+          fontSize: "0.85em",
+          boxShadow: "0 4px 12px rgba(0,0,0,0.2)",
+          maxWidth: "24em",
+          wordBreak: "break-all",
+          zIndex: 1000,
+          pointerEvents: "none"
+        }}
+        {...getFloatingProps()}
+      >
+        <div style={{ fontWeight: "700", marginBottom: "0.2em", color: "#94a3b8", fontSize: "0.85em" }}>
+          Full Motif ({activePt.motif.length} bp)
+        </div>
+        <div style={{ fontFamily: "monospace", letterSpacing: "0.03em" }}>
+          {activePt.motif}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <FloatingPortal>
@@ -30,7 +61,8 @@ export default function OverviewTooltip({
           display: "flex",
           flexDirection: "column",
           gap: "0.3em",
-          minWidth: "180px"
+          minWidth: "180px",
+          maxWidth: "320px"
         }}
         {...getFloatingProps()}
       >
@@ -39,10 +71,14 @@ export default function OverviewTooltip({
         </div>
         
         <div style={{ display: "grid", gridTemplateColumns: "auto auto", gap: "0.2em 0.8em" }}>
-          <span style={{ color: "#94a3b8" }}>Allele Type:</span>
-          <span style={{ fontWeight: "600" }}>{activePt.alleleType}</span>
+          {!isReadWise && (
+            <>
+              <span style={{ color: "#94a3b8" }}>Allele Type:</span>
+              <span style={{ fontWeight: "600" }}>{activePt.alleleType}</span>
+            </>
+          )}
 
-          <span style={{ color: "#94a3b8" }}>Allele Length:</span>
+          <span style={{ color: "#94a3b8" }}>{isReadWise ? "Read Length:" : "Allele Length:"}</span>
           <span style={{ fontWeight: "600" }}>{activePt.rawAlleleLength} bp</span>
 
           {activePt.rawMethylation !== undefined && (
@@ -70,9 +106,11 @@ export default function OverviewTooltip({
         {Object.keys(activePt.metadata || {}).length > 0 && selectedCategory === "AlleleType" && (
           <div style={{ borderTop: "1px dashed rgba(255,255,255,0.15)", paddingTop: "0.3em", marginTop: "0.2em", display: "flex", flexDirection: "column", gap: "0.15em" }}>
             {Object.entries(activePt.metadata).map(([k, v]) => (
-              <div key={k} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.95em" }}>
-                <span style={{ color: "#94a3b8" }}>{k}:</span>
-                <span>{v}</span>
+              <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: "0.75em", fontSize: "0.95em" }}>
+                <span style={{ color: "#94a3b8", flexShrink: 0 }}>{k}:</span>
+                <span style={{ textAlign: "right", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={v}>
+                  {v}
+                </span>
               </div>
             ))}
           </div>

@@ -1,4 +1,6 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
+
+const MAX_VISIBLE = 100;
 
 function highlightMatch(text, query) {
   if (!query) return text;
@@ -28,7 +30,7 @@ export default function GenomicLocationPicker({
   const [query, setQuery] = useState("");
   const ref = useRef(null);
 
-  /* close on outside click */
+  /* Close on outside click */
   useEffect(() => {
     const handler = (e) => {
       if (ref.current && !ref.current.contains(e.target)) {
@@ -39,38 +41,71 @@ export default function GenomicLocationPicker({
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
-  const filtered = (rows || [])
-    .filter(Boolean)
-    .filter((r) => {
-      if (!r || !r.Chrom) return false; 
-      if (!query) return true;
-      
-      const label = `${r.Chrom}:${r.Start}-${r.End}`.toLowerCase();
-      return label.includes(query.toLowerCase());
-    });
+  /* Build search index once per rows change (keeps original idx, avoids O(n²) findIndex) */
+  const indexedRows = useMemo(() => {
+    if (!rows || !rows.length) return [];
+    const out = [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r || !r.Chrom || r.Chrom === "Chrom" || r.Start === "Start") continue;
+      const label = `${r.Chrom}:${r.Start}-${r.End}`;
+      out.push({ idx: i, label, lower: label.toLowerCase() });
+    }
+    return out;
+  }, [rows]);
+
+  /* Filter across all loci, slice rendered list to MAX_VISIBLE */
+  const { visibleMatches, totalMatches } = useMemo(() => {
+    const trimmed = query.trim().toLowerCase();
+
+    if (!trimmed) {
+      return {
+        visibleMatches: indexedRows.slice(0, MAX_VISIBLE),
+        totalMatches: indexedRows.length
+      };
+    }
+
+    const matches = [];
+    let count = 0;
+    for (let i = 0; i < indexedRows.length; i++) {
+      const item = indexedRows[i];
+      if (item.lower.includes(trimmed)) {
+        count++;
+        if (matches.length < MAX_VISIBLE) {
+          matches.push(item);
+        }
+      }
+    }
+    return { visibleMatches: matches, totalMatches: count };
+  }, [indexedRows, query]);
 
   const selectedRow = rows && selectedIdx != null ? rows[selectedIdx] : null;
-
-  const isValidData = 
-    selectedRow && 
-    typeof selectedRow === 'object' && 
-    selectedRow.Chrom && 
+  const isValidData =
+    selectedRow &&
+    typeof selectedRow === "object" &&
+    selectedRow.Chrom &&
     selectedRow.Chrom !== "Chrom";
 
   const selectedLabel = isValidData
     ? `${selectedRow.Chrom}:${selectedRow.Start}-${selectedRow.End}`
     : "Select Locus...";
 
+  const handleSelect = (originalIdx) => {
+    onSelect(originalIdx);
+    setQuery("");
+    setOpen(false);
+  };
+
   return (
-    <div 
-      ref={ref} 
-      style={{ 
-        position: "relative", 
+    <div
+      ref={ref}
+      style={{
+        position: "relative",
         width: "21.5em",
-        fontSize: `${baseFontSize}px` 
+        fontSize: `${baseFontSize}px`
       }}
     >
-      {/* input wrapper */}
+      {/* Input wrapper */}
       <div
         style={{
           border: "0.0625em solid #aaa",
@@ -79,18 +114,26 @@ export default function GenomicLocationPicker({
           display: "flex",
           alignItems: "center",
           background: "#fff",
-          cursor: "text",
+          cursor: "text"
         }}
         onClick={() => setOpen(true)}
       >
         <input
           value={open ? query : selectedLabel}
-          placeholder="Search location"
+          placeholder="Search location (e.g. chr1:12345)"
           onChange={(e) => {
             setQuery(e.target.value);
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && visibleMatches.length > 0) {
+              e.preventDefault();
+              handleSelect(visibleMatches[0].idx);
+            } else if (e.key === "Escape") {
+              setOpen(false);
+            }
+          }}
           style={{
             border: "none",
             outline: "none",
@@ -102,7 +145,7 @@ export default function GenomicLocationPicker({
         />
       </div>
 
-      {/* dropdown */}
+      {/* Dropdown */}
       {open && (
         <div
           style={{
@@ -116,46 +159,48 @@ export default function GenomicLocationPicker({
             borderRadius: "0 0 0.25em 0.25em",
             background: "#fff",
             zIndex: 1000,
-            fontSize: `${baseFontSize}px`, 
+            fontSize: `${baseFontSize}px`,
             boxShadow: "0 0.25em 0.5em rgba(0,0,0,0.12)"
           }}
         >
-          {filtered.length === 0 && (
+          {visibleMatches.length === 0 ? (
             <div style={{ padding: "0.5em", color: "#999", fontSize: `${baseFontSize}px` }}>
               Not found
             </div>
+          ) : (
+            <>
+              {visibleMatches.map((item) => (
+                <div
+                  key={item.idx}
+                  onClick={() => handleSelect(item.idx)}
+                  style={{
+                    padding: "0.3125em 0.5em",
+                    cursor: "pointer",
+                    fontSize: `${baseFontSize}px`,
+                    background: item.idx === selectedIdx ? "#eef" : "transparent"
+                  }}
+                >
+                  {highlightMatch(item.label, query.trim())}
+                </div>
+              ))}
+
+              {totalMatches > MAX_VISIBLE && (
+                <div
+                  style={{
+                    padding: "0.4em 0.5em",
+                    fontSize: "0.85em",
+                    color: "#64748b",
+                    background: "#f8fafc",
+                    borderTop: "1px solid #e2e8f0",
+                    position: "sticky",
+                    bottom: 0
+                  }}
+                >
+                  Showing {MAX_VISIBLE} of {totalMatches.toLocaleString()} loci 
+                </div>
+              )}
+            </>
           )}
-
-          {filtered.map((r, fIdx) => {
-            if (r.Chrom === "Chrom" || r.Start === "Start") return null;
-            
-            const originalIdx = (rows || []).findIndex(original => 
-              original && 
-              original.Chrom === r.Chrom && 
-              original.Start === r.Start && 
-              original.End === r.End
-            );
-            const label = `${r.Chrom}:${r.Start}-${r.End}`;
-
-            return (
-              <div
-                key={`${r.Chrom}-${r.Start}-${fIdx}`}
-                onClick={() => {
-                  if (originalIdx !== -1) onSelect(originalIdx); 
-                  setQuery("");
-                  setOpen(false);
-                }}
-                style={{
-                  padding: "0.3125em 0.5em", 
-                  cursor: "pointer",
-                  fontSize: `${baseFontSize}px`,
-                  background: originalIdx === selectedIdx ? "#eef" : "transparent",
-                }}
-              >
-                {highlightMatch(label, query)}
-              </div>
-            );
-          })}
         </div>
       )}
     </div>
